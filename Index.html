@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Gym CRM</title>
+<meta name="claude:search" content="A mobile-first gym membership app. Add a new member with name, phone, plan and start date, see who is active, ending soon or expired, mark payments, and open ready-to-send WhatsApp renewal and payment reminders. Includes a daily report screen. Coral and white app with a bottom tab bar, like a small CRM or member tracker.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@112,700;112,800;112,900&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#0e0e10);--card:light-dark(#f3f2f0,#1a1a1e);--card2:light-dark(#e9e8e5,#24242a);
+--ink:light-dark(#111114,#f3f3f5);--mute:light-dark(#5e5e66,#a3a3ad);--line:light-dark(#e4e3df,#2b2b31);
+--hot:#ff5a36;--hot2:#e8411d;--blue:light-dark(#2448e0,#8aa2ff);--red:light-dark(#c8102e,#ff7184);--amber:light-dark(#9a5b00,#ffbf5c);
+--wa:#25d366;--wa-ink:#06301a;--r:20px;
+--head:'Archivo','Arial Narrow',Arial,sans-serif;--body:'Inter',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 var(--body);overflow-x:clip;-webkit-tap-highlight-color:transparent}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+a{color:inherit}
+h1,h2,h3{font-family:var(--head);font-stretch:112%;line-height:1.05;margin:0}
+h1{font-size:clamp(32px,7vw,46px);font-weight:900}
+h2{font-size:22px;font-weight:800}
+.wrap{max-width:1100px;margin:0 auto;padding:0 max(16px,env(safe-area-inset-left)) calc(110px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-right))}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:calc(14px + env(safe-area-inset-top)) 0 12px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700}
+.logo{width:38px;height:38px;border-radius:12px;background:var(--hot);display:grid;place-items:center;color:#fff;flex:none}
+.logo svg{width:22px;height:22px}
+.date{color:var(--mute);font-size:14px}
+.demo{font-size:13px;color:var(--mute);background:var(--card);border-radius:12px;padding:8px 12px;margin:0 0 14px}
+.demo b{color:var(--ink)}
+
+/* hero */
+.hero{background:var(--hot);color:#fff;border-radius:28px;padding:22px clamp(18px,4vw,32px);position:relative;overflow:hidden}
+.hero::after{content:"";position:absolute;right:-60px;top:-60px;width:240px;height:240px;border-radius:50%;border:34px solid rgba(255,255,255,.13)}
+.hero .lbl{font-size:15px;opacity:.92}
+.big{font-family:var(--head);font-stretch:112%;font-weight:900;font-size:clamp(72px,18vw,120px);line-height:.9;letter-spacing:-.02em;margin:6px 0 4px}
+.hstats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:18px;position:relative;z-index:1}
+.hstat{background:rgba(255,255,255,.16);border:0;border-radius:16px;padding:12px;text-align:left;color:#fff;min-height:44px}
+.hstat b{display:block;font-family:var(--head);font-stretch:112%;font-size:30px;line-height:1}
+.hstat span{font-size:13px;opacity:.95}
+.flow{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13px;margin-top:16px;position:relative;z-index:1}
+.flow i{font-style:normal;background:rgba(0,0,0,.18);border-radius:999px;padding:4px 10px}
+.flow s{text-decoration:none;opacity:.8}
+
+.grid{display:grid;gap:16px;margin-top:18px}
+@media(min-width:860px){.grid.two{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr)}}
+.card{background:var(--card);border-radius:var(--r);padding:18px}
+.card h2{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:10px}
+.card h2 small{font:500 14px var(--body);color:var(--mute)}
+.sub{color:var(--mute);font-size:14px;margin:-4px 0 12px}
+
+/* rows */
+.list{display:grid;gap:8px}
+.row{display:flex;align-items:center;gap:12px;background:var(--bg);border-radius:16px;padding:10px 10px 10px 12px;border:0;text-align:left;width:100%}
+.av{width:42px;height:42px;border-radius:14px;display:grid;place-items:center;font-weight:700;font-size:15px;flex:none;background:var(--card2)}
+.av.soon{background:var(--hot);color:#fff}.av.expired{background:light-dark(#f5d3d8,#3a1a20);color:var(--red)}.av.active{background:light-dark(#dfe5ff,#1e2644);color:var(--blue)}
+.who{flex:1;min-width:0}
+.who b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.who span{font-size:13px;color:var(--mute);display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pill{font-size:12px;font-weight:600;border-radius:999px;padding:3px 9px;white-space:nowrap;display:inline-block}
+.p-soon{background:light-dark(#ffe1d9,#3b1c14);color:light-dark(#b8340f,#ff9a80)}
+.p-expired{background:light-dark(#f8dde1,#3a1a20);color:var(--red)}
+.p-active{background:light-dark(#e3e8ff,#1e2644);color:var(--blue)}
+.p-pend{background:light-dark(#fff0d6,#3a2a10);color:var(--amber)}
+.p-paid{background:var(--card2);color:var(--mute)}
+.tags{display:flex;flex-direction:column;align-items:flex-end;gap:4px}
+
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 16px;border-radius:999px;border:0;font-weight:600;text-decoration:none;background:var(--card2);white-space:nowrap}
+.btn.hot{background:var(--hot);color:#fff}
+.btn.ink{background:var(--ink);color:var(--bg)}
+.btn.wa{background:var(--wa);color:var(--wa-ink)}
+.btn.sm{min-height:38px;padding:0 12px;font-size:14px}
+.btn.block{width:100%}
+.btn svg{width:18px;height:18px;flex:none}
+.btn.done{background:var(--card2);color:var(--mute)}
+.empty{color:var(--mute);font-size:15px;padding:14px 4px}
+
+/* members */
+.search{display:flex;gap:8px;margin:4px 0 12px}
+.search input{flex:1;height:48px;border-radius:14px;border:0;background:var(--card);padding:0 16px;font-size:16px}
+.chips{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;margin-bottom:12px;scrollbar-width:none}
+.chip{flex:none;border:0;border-radius:999px;background:var(--card);min-height:40px;padding:0 14px;font-weight:600;font-size:14px}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.chip em{font-style:normal;opacity:.6;margin-left:4px}
+.mgrid{display:grid;gap:8px}
+@media(min-width:760px){.mgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.mgrid .row{background:var(--card)}
+
+/* form */
+form{display:grid;gap:16px}
+label{display:grid;gap:6px;font-weight:600;font-size:14px}
+.in{height:52px;border-radius:14px;border:2px solid transparent;background:var(--card);padding:0 14px;font-size:16px;width:100%}
+textarea.in{height:auto;min-height:80px;padding:12px 14px;resize:vertical}
+.in:focus{border-color:var(--hot);outline:none}
+.ph{display:flex;gap:8px}.ph .cc{width:76px;flex:none;text-align:center}
+.plans{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+@media(min-width:600px){.plans{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.plan{border:2px solid transparent;background:var(--card);border-radius:16px;padding:12px;text-align:left;min-height:64px}
+.plan b{display:block}.plan span{font-size:13px;color:var(--mute)}
+.plan[aria-pressed=true]{border-color:var(--hot);background:light-dark(#fff1ed,#2a1712)}
+.seg{display:grid;grid-template-columns:1fr 1fr;background:var(--card);border-radius:16px;padding:4px;gap:4px}
+.seg button{border:0;background:none;border-radius:12px;min-height:44px;font-weight:700}
+.seg button[aria-pressed=true]{background:var(--bg);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.seg button[aria-pressed=true].paid{color:var(--blue)}.seg button[aria-pressed=true].pend{color:var(--amber)}
+.two-col{display:grid;gap:16px}
+@media(min-width:600px){.two-col{grid-template-columns:1fr 1fr}}
+.summary{background:var(--ink);color:var(--bg);border-radius:var(--r);padding:16px 18px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.summary b{font-family:var(--head);font-stretch:112%;font-size:24px;display:block;line-height:1.1}
+.summary span{font-size:13px;opacity:.75}
+
+/* report */
+.bars{display:grid;gap:12px;margin:6px 0 4px}
+.bar{display:grid;grid-template-columns:8.5em minmax(0,1fr) 2.5em;align-items:center;gap:10px;font-size:14px}
+.bar div{height:14px;border-radius:7px;background:var(--card2);overflow:hidden}
+.bar i{display:block;height:100%;border-radius:7px}
+.bar b{text-align:right;font-family:var(--head);font-stretch:112%;font-size:18px}
+.kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:12px}
+.kpi{background:var(--bg);border-radius:16px;padding:14px}
+.kpi b{font-family:var(--head);font-stretch:112%;font-size:28px;display:block;line-height:1.1}
+.kpi span{font-size:13px;color:var(--mute)}
+pre.rep{white-space:pre-wrap;background:var(--bg);border-radius:16px;padding:14px;font:14px/1.55 var(--body);margin:12px 0;max-height:320px;overflow:auto}
+.actions{display:flex;gap:8px;flex-wrap:wrap}
+
+/* nav */
+nav{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(12px + env(safe-area-inset-bottom));z-index:20;display:flex;gap:2px;background:light-dark(#111114,#1f1f24);border-radius:26px;padding:6px;width:min(calc(100% - 24px),480px);box-shadow:0 10px 30px rgba(0,0,0,.25)}
+nav a{flex:1;display:grid;justify-items:center;gap:2px;text-decoration:none;color:#9a9aa3;font-size:11px;font-weight:600;padding:8px 0 6px;border-radius:20px;min-height:52px}
+nav a svg{width:22px;height:22px}
+nav a[aria-current=page]{color:#fff;background:rgba(255,255,255,.08)}
+nav a.add{color:#fff}
+nav a.add span.dot{width:44px;height:44px;border-radius:16px;background:var(--hot);display:grid;place-items:center;margin-top:-2px}
+nav a.add[aria-current=page] {background:none}
+nav a .badge{position:absolute;margin-left:18px;margin-top:-4px;background:var(--hot);color:#fff;font-size:10px;border-radius:999px;padding:0 5px;line-height:16px}
+nav a{position:relative}
+
+/* sheet */
+.scrim{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:40;display:none;align-items:flex-end;justify-content:center}
+.scrim.on{display:flex}
+.sheet{background:var(--bg);width:min(100%,560px);max-height:92%;overflow:auto;border-radius:26px 26px 0 0;padding:10px 18px calc(22px + env(safe-area-inset-bottom))}
+@media(min-width:700px){.scrim{align-items:center}.sheet{border-radius:26px}}
+.grab{width:44px;height:5px;border-radius:3px;background:var(--line);margin:0 auto 14px}
+.dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 16px;font-size:15px;margin:14px 0}
+.dl dt{color:var(--mute)}.dl dd{margin:0;font-weight:600;text-align:right;overflow-wrap:anywhere}
+.sact{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.sact .full{grid-column:1/-1}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(96px + env(safe-area-inset-bottom));background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:14px;z-index:60;font-weight:600;font-size:14px;display:none;max-width:calc(100% - 32px)}
+.toast.on{display:block}
+.load{position:fixed;inset:0;display:grid;place-items:center;background:var(--bg);z-index:80;font-weight:600;color:var(--mute)}
+.load.off{display:none}
+.err{color:var(--red);font-size:14px;font-weight:600}
+@media(prefers-reduced-motion:no-preference){.row,.btn,.chip,.plan{transition:transform .12s}.row:active,.btn:active,.chip:active,.plan:active{transform:scale(.98)}}
+</style>
+</head>
+<body>
+<div class="load" id="load">Loading members…</div>
+<div class="wrap">
+  <header class="top">
+    <div class="brand"><span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 7v10M3 9.5v5M18 7v10M21 9.5v5M6 12h12"/></svg></span><span id="gym">Gym CRM</span></div>
+    <span class="date" id="today"></span>
+  </header>
+  <p class="demo" id="demo" hidden><b>Preview with sample members.</b> Changes stay in this browser. Your real app saves every member to your Google Sheet.</p>
+  <main id="view"></main>
+</div>
+
+<nav id="nav" aria-label="Main">
+  <a href="#home" data-v="home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Home</a>
+  <a href="#members" data-v="members"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-6 7-6s7 2 7 6M16 4a4 4 0 0 1 0 8M22 21c0-3-2-5-4-5.5"/></svg>Members</a>
+  <a href="#add" data-v="add" class="add"><span class="dot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span></a>
+  <a href="#reminders" data-v="reminders"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M6 9a6 6 0 0 1 12 0c0 6 3 7 3 7H3s3-1 3-7M10 20a2 2 0 0 0 4 0"/></svg>Reminders<span class="badge" id="badge" hidden></span></a>
+  <a href="#report" data-v="report"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Report</a>
+</nav>
+
+<div class="scrim" id="scrim"><div class="sheet" id="sheet" role="dialog" aria-modal="true"></div></div>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+{
+const WA_ICON='<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 0 0-8.66 15l-1.3 4.76 4.88-1.28A10 10 0 1 0 12 2zm0 1.8a8.2 8.2 0 1 1-4.2 15.25l-.3-.18-2.9.76.78-2.83-.2-.31A8.2 8.2 0 0 1 12 3.8zm-3.2 4.3c-.2 0-.5.07-.77.36-.26.29-1 .98-1 2.4s1.03 2.78 1.17 2.97c.14.2 2 3.07 4.87 4.3 2.4 1.03 2.88.82 3.4.77.52-.05 1.68-.69 1.92-1.35.24-.66.24-1.23.17-1.35-.07-.12-.26-.19-.55-.33-.29-.15-1.68-.83-1.94-.92-.26-.1-.45-.15-.64.14-.19.29-.74.92-.9 1.11-.17.2-.34.22-.62.07-.29-.14-1.2-.44-2.3-1.42-.85-.76-1.42-1.7-1.59-1.98-.17-.29-.02-.44.12-.59.13-.13.29-.34.43-.5.15-.17.2-.29.29-.48.1-.2.05-.36-.02-.5-.07-.15-.63-1.55-.88-2.12-.22-.53-.45-.46-.62-.47h-.53z"/></svg>';
+const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const DAY=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+const pad=n=>String(n).padStart(2,'0');
+const ymd=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const pd=s=>{const m=String(s||'').match(/^(\d{4})-(\d{2})-(\d{2})$/);return m?new Date(+m[1],m[2]-1,+m[3]):null};
+const nice=s=>{const d=pd(s);return d?d.getDate()+' '+MON[d.getMonth()]+' '+d.getFullYear():''};
+const short=s=>{const d=pd(s);return d?d.getDate()+' '+MON[d.getMonth()]:''};
+const money=n=>Number(n||0).toLocaleString('en-IN');
+const first=n=>String(n).trim().split(/\s+/)[0];
+const initials=n=>String(n).trim().split(/\s+/).slice(0,2).map(w=>w[0]||'').join('').toUpperCase();
+const fmtPhone=p=>{p=String(p);return p.length>10?'+'+p.slice(0,p.length-10)+' '+p.slice(-10,-5)+' '+p.slice(-5):p};
+function addMonths(s,n){const d=pd(s);const r=new Date(d.getFullYear(),d.getMonth()+Number(n||1),d.getDate());if(r.getDate()!==d.getDate()){r.setDate(0);return ymd(r)}r.setDate(r.getDate()-1);return ymd(r)}
+function addDays(s,n){const d=pd(s);d.setDate(d.getDate()+n);return ymd(d)}
+
+/* ---------- data layer: Google Apps Script when deployed, local demo otherwise ---------- */
+const LIVE=typeof google!=='undefined'&&google.script&&google.script.run;
+const KEY='gymcrm-demo-v1';
+const Demo={
+  db:null,
+  load(){
+    if(this.db)return this.db;
+    try{this.db=JSON.parse(localStorage.getItem(KEY)||'null')}catch(e){}
+    if(!this.db)this.db=this.seed();
+    return this.db;
+  },
+  save(){try{localStorage.setItem(KEY,JSON.stringify(this.db))}catch(e){}},
+  seed(){
+    const t=ymd(new Date());
+    const plans=[{name:'Monthly',months:1,price:1000},{name:'Quarterly',months:3,price:2700},{name:'Half-yearly',months:6,price:5000},{name:'Yearly',months:12,price:9000}];
+    const P=Object.fromEntries(plans.map(p=>[p.name,p]));
+    const rows=[['Aarav Sharma','Monthly',2,'Paid'],['Priya Nair','Quarterly',1,'Pending'],['Rohan Mehta','Monthly',3,'Paid'],['Sneha Kulkarni','Monthly',0,'Paid'],
+      ['Vikram Singh','Yearly',210,'Paid'],['Ananya Iyer','Half-yearly',95,'Paid'],['Karan Patel','Monthly',-2,'Paid'],['Meera Joshi','Quarterly',-5,'Pending'],
+      ['Arjun Reddy','Monthly',18,'Pending'],['Ishita Das','Quarterly',44,'Paid'],['Rahul Verma','Monthly',-21,'Paid'],['Neha Gupta','Monthly',26,'Paid'],
+      ['Siddharth Rao','Half-yearly',120,'Pending'],['Kavya Menon','Monthly',9,'Paid']];
+    const clients=rows.map((r,i)=>{const p=P[r[1]];const exp=addDays(t,r[2]);
+      const dS=pd(exp);const s=new Date(dS.getFullYear(),dS.getMonth()-p.months,dS.getDate()+1);
+      return{id:'M'+(1001+i),name:r[0],phone:'9155500'+String(10000+i*37),plan:p.name,months:p.months,amount:p.price,start:ymd(s),expiry:exp,
+        payment:r[3],paidOn:r[3]==='Paid'?ymd(s):'',notes:'',created:ymd(s),reminded:''}});
+    return{settings:{gym:'Iron Pulse Fitness',owner:'Owner',ownerPhone:'915550000000',cc:'91',cur:'₹',remindDays:3,reportHour:7,hasEmail:false,live:false},plans,clients};
+  },
+  out(){const d=this.load();return JSON.parse(JSON.stringify({...d,today:ymd(new Date())}))},
+  find(id){const c=this.load().clients.find(c=>c.id===id);if(!c)throw new Error('Client not found');return c},
+  plan(n){const ps=this.load().plans;return ps.find(p=>p.name===n)||ps[0]},
+  getData(){return this.out()},
+  saveClient(f){
+    const d=this.load();const name=String(f.name||'').trim();let ph=String(f.phone||'').replace(/\D/g,'').replace(/^0+/,'');
+    if(!name)throw new Error('Please enter the client name.');
+    if(ph.length===10)ph=d.settings.cc+ph;if(ph.length<10)throw new Error('Please enter a valid phone number.');
+    const p=this.plan(f.plan);const start=f.start||ymd(new Date());const amount=f.amount===''||f.amount==null?p.price:Number(f.amount)||0;const paid=f.payment==='Paid';
+    if(f.id){const c=this.find(f.id);Object.assign(c,{name,phone:ph,plan:p.name,months:p.months,amount,start,expiry:addMonths(start,p.months),payment:paid?'Paid':'Pending',paidOn:paid?(c.paidOn||ymd(new Date())):'',notes:f.notes||''})}
+    else d.clients.push({id:'M'+Date.now().toString().slice(-6),name,phone:ph,plan:p.name,months:p.months,amount,start,expiry:addMonths(start,p.months),payment:paid?'Paid':'Pending',paidOn:paid?ymd(new Date()):'',notes:f.notes||'',created:ymd(new Date()),reminded:''});
+    this.save();return this.out();
+  },
+  markPaid(id){const c=this.find(id);c.payment='Paid';c.paidOn=ymd(new Date());this.save();return this.out()},
+  renewClient(id,plan,start,pay){const c=this.find(id);const p=this.plan(plan||c.plan);const t=ymd(new Date());const nx=addDays(c.expiry,1);const s=start||(nx>t?nx:t);
+    Object.assign(c,{plan:p.name,months:p.months,amount:p.price,start:s,expiry:addMonths(s,p.months),payment:pay==='Paid'?'Paid':'Pending',paidOn:pay==='Paid'?t:'',notes:(c.notes?c.notes+' | ':'')+'Renewed '+t+' ('+p.name+')'});this.save();return this.out()},
+  deleteClient(id){const d=this.load();d.clients=d.clients.filter(c=>c.id!==id);this.save();return this.out()},
+  markReminded(id){this.find(id).reminded=ymd(new Date());this.save();return this.out()},
+  sendReportNow(){return 'In your live app this emails the report to you.'}
+};
+function call(fn,...a){return new Promise((res,rej)=>{if(LIVE){google.script.run.withSuccessHandler(res).withFailureHandler(rej)[fn](...a)}else{try{res(Demo[fn](...a))}catch(e){rej(e)}}})}
+
+/* ---------- state ---------- */
+let S={settings:{},plans:[],clients:[],today:ymd(new Date())};
+let filter='all',query='',editId='',form=null;
+const G=()=>S.settings.gym||'our gym';
+const cur=()=>S.settings.cur||'₹';
+const rd=()=>Number(S.settings.remindDays)||3;
+const tdy=()=>S.today||ymd(new Date());
+function info(c){const d=Math.round((pd(c.expiry)-pd(tdy()))/864e5);return{...c,days:d,st:d<0?'expired':d<=rd()?'soon':'active'}}
+const all=()=>S.clients.map(info);
+const when=d=>d===0?'today':d===1?'tomorrow':'in '+d+' days';
+function left(c){const d=c.days;return d<0?(d===-1?'Ended yesterday':'Ended '+(-d)+' days ago'):d===0?'Ends today':d===1?'Ends tomorrow':d+' days left'}
+const stPill=c=>'<span class="pill p-'+c.st+'">'+esc(c.st==='active'?left(c):c.st==='soon'?left(c):'Expired')+'</span>';
+const payPill=c=>c.payment==='Paid'?'<span class="pill p-paid">Paid</span>':'<span class="pill p-pend">Unpaid</span>';
+
+/* ---------- WhatsApp messages ---------- */
+const MSG={
+  soon:c=>`Hi ${first(c.name)},\n\nThis is a friendly reminder from *${G()}*. Your *${c.plan}* membership ends *${when(c.days)}* (${nice(c.expiry)}).\n\nRenew before it ends to keep your training going without a break. Just reply to this message or visit the front desk.\n\nSee you at the gym! 💪`,
+  expired:c=>`Hi ${first(c.name)},\n\nYour *${c.plan}* membership at *${G()}* ended on *${nice(c.expiry)}*.\n\nWe miss you at the gym! Reply to this message to renew today and get back on track. 💪`,
+  pay:c=>`Hi ${first(c.name)},\n\nA payment of *${cur()}${money(c.amount)}* for your *${c.plan}* membership at *${G()}* is pending.\n\nPlease clear it at the front desk or reply here for payment details. Thank you!`,
+  welcome:c=>`Welcome to *${G()}*, ${first(c.name)}! 🎉\n\nYour *${c.plan}* membership is active from *${nice(c.start)}* to *${nice(c.expiry)}*.\nPayment: ${c.payment==='Paid'?'received ('+cur()+money(c.amount)+')':'pending ('+cur()+money(c.amount)+')'}\n\nWe'll remind you here before your plan ends. Let's get started! 💪`
+};
+const waUrl=(p,t)=>'https://wa.me/'+String(p).replace(/\D/g,'')+'?text='+encodeURIComponent(t);
+const kindOf=c=>c.st==='expired'?'expired':c.st==='soon'?'soon':c.payment!=='Paid'?'pay':'soon';
+function waBtn(c,kind,label,sm=true){
+  const sent=c.reminded===tdy()&&kind!=='welcome';
+  return '<a class="btn wa'+(sm?' sm':'')+(sent?' done':'')+'" target="_blank" rel="noopener" href="'+esc(waUrl(c.phone,MSG[kind](c)))+'"'+(kind==='welcome'?'':' data-remind="'+esc(c.id)+'"')+'>'+WA_ICON+esc(sent?'Sent today':label)+'</a>';
+}
+
+/* ---------- report ---------- */
+function stats(){
+  const cs=all();
+  const active=cs.filter(c=>c.days>=0),soon=cs.filter(c=>c.st==='soon').sort((a,b)=>a.days-b.days),
+    expired=cs.filter(c=>c.st==='expired').sort((a,b)=>b.days-a.days),pending=cs.filter(c=>c.payment!=='Paid');
+  const due=pending.reduce((a,c)=>a+c.amount,0);
+  const m=tdy().slice(0,7);const collected=cs.filter(c=>c.payment==='Paid'&&String(c.paidOn).slice(0,7)===m).reduce((a,c)=>a+c.amount,0);
+  const joined=cs.filter(c=>String(c.created).slice(0,7)===m).length;
+  return{cs,active,soon,expired,pending,due,collected,joined};
+}
+function reportText(){
+  const s=stats();const L=['*'+G()+' · Daily report*',nice(tdy()),'','Active members: '+s.active.length,'Ending in '+rd()+' days: '+s.soon.length,'Expired: '+s.expired.length,'Payment pending: '+s.pending.length+' ('+cur()+money(s.due)+')'];
+  if(s.soon.length){L.push('','*Send renew reminders to:*');s.soon.forEach(c=>L.push('• '+c.name+' ('+c.plan+') ends '+when(c.days)+' · '+fmtPhone(c.phone)))}
+  if(s.pending.length){L.push('','*Collect payment from:*');s.pending.slice(0,15).forEach(c=>L.push('• '+c.name+' · '+cur()+money(c.amount)+' · '+fmtPhone(c.phone)))}
+  return L.join('\n');
+}
+
+/* ---------- views ---------- */
+function row(c,right){return '<button class="row" data-open="'+esc(c.id)+'"><span class="av '+c.st+'">'+esc(initials(c.name))+'</span><span class="who"><b>'+esc(c.name)+'</b><span>'+esc(c.plan)+' · till '+esc(short(c.expiry))+'</span></span>'+(right||'<span class="tags">'+stPill(c)+payPill(c)+'</span>')+'</button>'}
+function remRow(c,kind,label){return '<div class="row"><span class="av '+c.st+'">'+esc(initials(c.name))+'</span><button class="who" style="background:none;border:0;padding:0;text-align:left" data-open="'+esc(c.id)+'"><b>'+esc(c.name)+'</b><span>'+esc(kind==='pay'?cur()+money(c.amount)+' · '+c.plan:left(c)+' · '+short(c.expiry))+'</span></button>'+waBtn(c,kind,label)+'</div>'}
+
+const V={};
+V.home=()=>{
+  const s=stats();const d=pd(tdy());
+  return `<section class="hero">
+    <div class="lbl">Active members today</div>
+    <div class="big">${s.active.length}</div>
+    <div class="lbl">${esc(DAY[d.getDay()])}, ${esc(nice(tdy()))} · ${s.cs.length} members in your sheet</div>
+    <div class="hstats">
+      <a class="hstat" href="#reminders" style="text-decoration:none"><b>${s.soon.length}</b><span>Ending in ${rd()} days</span></a>
+      <a class="hstat" href="#reminders" style="text-decoration:none"><b>${s.expired.length}</b><span>Expired</span></a>
+      <a class="hstat" href="#reminders" style="text-decoration:none"><b>${s.pending.length}</b><span>Unpaid</span></a>
+    </div>
+    <div class="flow"><i>Form</i><s>→</s><i>Google Sheet</i><s>→</s><i>WhatsApp reminder</i><s>→</s><i>Morning report</i></div>
+  </section>
+  <div class="grid two">
+    <section class="card"><h2>Renew reminders <small>${s.soon.length} due</small></h2>
+      <p class="sub">Members whose plan ends in the next ${rd()} days. Tap WhatsApp to send a ready message.</p>
+      <div class="list">${s.soon.map(c=>remRow(c,'soon','Remind')).join('')||'<p class="empty">Nobody ends in the next '+rd()+' days.</p>'}</div>
+    </section>
+    <section class="card"><h2>Today's report <small>for the owner</small></h2>
+      <div class="kpis" style="margin-top:0">
+        <div class="kpi"><b>${cur()}${money(s.due)}</b><span>Payment pending</span></div>
+        <div class="kpi"><b>${cur()}${money(s.collected)}</b><span>Collected this month</span></div>
+      </div>
+      <div class="actions" style="margin-top:12px">
+        ${S.settings.ownerPhone?'<a class="btn wa" target="_blank" rel="noopener" href="'+esc(waUrl(S.settings.ownerPhone,reportText()))+'">'+WA_ICON+'Send to my WhatsApp</a>':''}
+        <a class="btn" href="#report">Full report</a>
+      </div>
+    </section>
+  </div>
+  <section class="card" style="margin-top:16px"><h2>Recently added <small><a href="#members">See all</a></small></h2>
+    <div class="mgrid">${s.cs.slice().sort((a,b)=>String(b.created).localeCompare(String(a.created))).slice(0,4).map(c=>row(c)).join('')||'<p class="empty">No members yet. Tap + to add your first one.</p>'}</div>
+  </section>`;
+};
+V.members=()=>{
+  const cs=all();const n={all:cs.length,active:cs.filter(c=>c.st==='active').length,soon:cs.filter(c=>c.st==='soon').length,expired:cs.filter(c=>c.st==='expired').length,unpaid:cs.filter(c=>c.payment!=='Paid').length};
+  const F=[['all','All'],['active','Active'],['soon','Ending soon'],['expired','Expired'],['unpaid','Unpaid']];
+  return `<h1>Members</h1>
+  <div class="search" style="margin-top:14px"><input id="q" type="search" placeholder="Search name or phone" value="${esc(query)}" autocomplete="off" aria-label="Search members"></div>
+  <div class="chips">${F.map(f=>'<button class="chip" data-f="'+f[0]+'" aria-pressed="'+(filter===f[0])+'">'+f[1]+'<em>'+n[f[0]]+'</em></button>').join('')}</div>
+  <div class="mgrid" id="mlist">${memberList()}</div>`;
+};
+function memberList(){
+  const q=query.trim().toLowerCase();const qd=q.replace(/\D/g,'');
+  const cs=all().filter(c=>filter==='all'||(filter==='unpaid'?c.payment!=='Paid':c.st===filter))
+    .filter(c=>!q||c.name.toLowerCase().includes(q)||(qd&&c.phone.includes(qd)))
+    .sort((a,b)=>a.days-b.days);
+  const live=cs.filter(c=>c.days>=0),dead=cs.filter(c=>c.days<0).sort((a,b)=>b.days-a.days);
+  return live.concat(dead).map(c=>row(c)).join('')||'<p class="empty">No members match.</p>';
+}
+V.add=()=>{
+  const c=editId?S.clients.find(x=>x.id===editId):null;
+  const p0=c?c.plan:(S.plans[0]||{}).name;
+  form=form||{plan:p0,start:c?c.start:tdy(),payment:c?c.payment:'Paid'};
+  const plan=S.plans.find(p=>p.name===form.plan)||S.plans[0]||{months:1,price:0};
+  const ph=c?String(c.phone).slice(-10):'';
+  return `<h1>${c?'Edit member':'New member'}</h1>
+  <p class="sub" style="margin:8px 0 18px">${c?'Changes are saved to the same row in your sheet.':'Saved straight to your Google Sheet and shown on the dashboard.'}</p>
+  <form id="f" novalidate>
+    <div class="two-col">
+      <label for="f-name">Full name<input class="in" id="f-name" name="name" required autocomplete="off" placeholder="e.g. Rahul Verma" value="${esc(c?c.name:'')}"></label>
+      <label for="f-phone">WhatsApp number<span class="ph"><input class="in cc" value="+${esc(S.settings.cc||'91')}" readonly tabindex="-1" aria-label="Country code"><input class="in" id="f-phone" name="phone" type="tel" inputmode="numeric" maxlength="14" required placeholder="10-digit mobile" value="${esc(ph)}"></span></label>
+    </div>
+    <div><div style="font-weight:600;font-size:14px;margin-bottom:6px">Plan</div>
+      <div class="plans">${S.plans.map(p=>'<button type="button" class="plan" data-plan="'+esc(p.name)+'" aria-pressed="'+(p.name===form.plan)+'"><b>'+esc(p.name)+'</b><span>'+cur()+money(p.price)+' · '+p.months+(p.months>1?' months':' month')+'</span></button>').join('')}</div></div>
+    <div class="two-col">
+      <label for="f-start">Starting date<input class="in" id="f-start" name="start" type="date" required value="${esc(form.start)}"></label>
+      <label for="f-amount">Amount (${esc(cur())})<input class="in" id="f-amount" name="amount" type="number" inputmode="numeric" min="0" value="${esc(c&&c.plan===form.plan?c.amount:plan.price)}"></label>
+    </div>
+    <div><div style="font-weight:600;font-size:14px;margin-bottom:6px">Payment</div>
+      <div class="seg"><button type="button" class="paid" data-pay="Paid" aria-pressed="${form.payment==='Paid'}">Paid</button><button type="button" class="pend" data-pay="Pending" aria-pressed="${form.payment!=='Paid'}">Not paid yet</button></div></div>
+    <label for="f-notes">Notes (optional)<textarea class="in" id="f-notes" name="notes" placeholder="Goal, trainer, timing…">${esc(c?c.notes:'')}</textarea></label>
+    <div class="summary" id="sum"></div>
+    <p class="err" id="ferr" hidden></p>
+    <button class="btn hot block" id="save" type="submit" style="min-height:54px;font-size:17px">${c?'Save changes':'Add member'}</button>
+    ${c?'<button class="btn block" type="button" id="cancel">Cancel</button>':''}
+  </form>`;
+};
+function updSum(){const el=$('#sum');if(!el)return;const p=S.plans.find(p=>p.name===form.plan)||S.plans[0];const st=$('#f-start').value||tdy();
+  el.innerHTML='<div><span>Valid till</span><b>'+esc(nice(addMonths(st,p.months)))+'</b></div><div style="text-align:right"><span>'+esc(p.name)+' · '+esc(form.payment==='Paid'?'Paid':'Not paid')+'</span><b>'+esc(cur()+money($('#f-amount').value||0))+'</b></div>'}
+V.reminders=()=>{
+  const s=stats();const recent=s.expired.filter(c=>c.days>=-30);
+  return `<h1>Reminders</h1><p class="sub" style="margin:8px 0 16px">Each button opens WhatsApp with a clear message already typed. You just press send.</p>
+  <div class="grid" style="margin-top:0">
+  <section class="card"><h2>Ending in ${rd()} days <small>${s.soon.length}</small></h2><div class="list">${s.soon.map(c=>remRow(c,'soon','Remind')).join('')||'<p class="empty">All clear. No plans end soon.</p>'}</div></section>
+  <section class="card"><h2>Payment pending <small>${cur()}${money(s.due)}</small></h2><div class="list">${s.pending.map(c=>remRow(c,'pay','Ask')).join('')||'<p class="empty">Everyone has paid.</p>'}</div></section>
+  <section class="card"><h2>Expired, last 30 days <small>${recent.length}</small></h2><div class="list">${recent.map(c=>remRow(c,'expired','Win back')).join('')||'<p class="empty">No recent expiries.</p>'}</div></section>
+  </div>`;
+};
+V.report=()=>{
+  const s=stats();const tot=Math.max(1,s.cs.length);const B=[['Active',s.active.length,'var(--blue)'],['Ending soon',s.soon.length,'var(--hot)'],['Expired',s.expired.length,'var(--red)'],['Unpaid',s.pending.length,'var(--amber)']];
+  const hr=Number(S.settings.reportHour)||7;
+  return `<h1>Daily report</h1><p class="sub" style="margin:8px 0 16px">${esc(nice(tdy()))} · emailed to you every morning at ${hr%12||12}:00 ${hr>=12?'PM':'AM'}</p>
+  <div class="grid two" style="margin-top:0">
+    <section class="card"><h2>Members <small>${s.cs.length} total</small></h2>
+      <div class="bars">${B.map(b=>'<div class="bar"><span>'+b[0]+'</span><div><i style="width:'+(b[1]/tot*100).toFixed(1)+'%;background:'+b[2]+'"></i></div><b>'+b[1]+'</b></div>').join('')}</div>
+      <div class="kpis"><div class="kpi"><b>${cur()}${money(s.due)}</b><span>Payment pending</span></div><div class="kpi"><b>${cur()}${money(s.collected)}</b><span>Collected this month</span></div>
+      <div class="kpi"><b>${s.joined}</b><span>New this month</span></div><div class="kpi"><b>${s.soon.length}</b><span>Reminders due</span></div></div>
+    </section>
+    <section class="card"><h2>Message to owner</h2>
+      <pre class="rep" id="rep">${esc(reportText())}</pre>
+      <div class="actions">
+        ${S.settings.ownerPhone?'<a class="btn wa" target="_blank" rel="noopener" href="'+esc(waUrl(S.settings.ownerPhone,reportText()))+'">'+WA_ICON+'Send to my WhatsApp</a>':'<span class="sub">Add your WhatsApp number in the Settings tab of the sheet.</span>'}
+        <button class="btn" id="copy" type="button">Copy</button>
+        <button class="btn" id="mail" type="button">Email me now</button>
+      </div>
+    </section>
+  </div>`;
+};
+
+/* ---------- member sheet ---------- */
+function openSheet(html){$('#sheet').innerHTML='<div class="grab"></div>'+html;$('#scrim').classList.add('on');$('#sheet').focus?.()}
+function closeSheet(){$('#scrim').classList.remove('on')}
+function member(id){
+  const c=info(S.clients.find(x=>x.id===id)||{});if(!c.id)return;
+  const k=kindOf(c);
+  openSheet(`<div style="display:flex;gap:12px;align-items:center"><span class="av ${c.st}" style="width:52px;height:52px;font-size:18px">${esc(initials(c.name))}</span>
+    <div class="who"><h2 style="font-size:24px">${esc(c.name)}</h2><span>${esc(fmtPhone(c.phone))}</span></div></div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:12px">${stPill(c)}${payPill(c)}</div>
+    <dl class="dl"><dt>Plan</dt><dd>${esc(c.plan)}</dd><dt>Started</dt><dd>${esc(nice(c.start))}</dd><dt>Valid till</dt><dd>${esc(nice(c.expiry))}</dd>
+    <dt>Amount</dt><dd>${esc(cur()+money(c.amount))}</dd>${c.paidOn?'<dt>Paid on</dt><dd>'+esc(nice(c.paidOn))+'</dd>':''}${c.reminded?'<dt>Last reminder</dt><dd>'+esc(nice(c.reminded))+'</dd>':''}${c.notes?'<dt>Notes</dt><dd>'+esc(c.notes)+'</dd>':''}</dl>
+    <div class="sact">
+      <div class="full">${waBtn(c,k,k==='expired'?'Send win-back message':k==='pay'?'Send payment reminder':'Send renewal reminder',false).replace('class="btn wa','class="btn wa block')}</div>
+      ${c.payment!=='Paid'?'<button class="btn ink" data-act="paid" data-id="'+esc(c.id)+'">Mark as paid</button>':''}
+      <button class="btn hot${c.payment!=='Paid'?'':' full'}" data-act="renew" data-id="${esc(c.id)}">Renew plan</button>
+      ${waBtn(c,'welcome','Welcome msg').replace('btn wa sm','btn sm')}
+      <button class="btn sm" data-act="edit" data-id="${esc(c.id)}">Edit</button>
+      <button class="btn sm full" data-act="del" data-id="${esc(c.id)}" style="color:var(--red)">Delete member</button>
+    </div>`);
+}
+function renew(id){
+  const c=info(S.clients.find(x=>x.id===id));let plan=c.plan,pay='Paid';const nx=addDays(c.expiry,1);const st=nx>tdy()?nx:tdy();
+  const draw=()=>{const p=S.plans.find(x=>x.name===plan)||S.plans[0];const s=$('#r-start')?.value||st;
+    openSheet(`<h2>Renew ${esc(first(c.name))}'s plan</h2><p class="sub" style="margin-top:6px">Current plan ends ${esc(nice(c.expiry))}.</p>
+    <div class="plans" style="margin:12px 0">${S.plans.map(p=>'<button type="button" class="plan" data-rplan="'+esc(p.name)+'" aria-pressed="'+(p.name===plan)+'"><b>'+esc(p.name)+'</b><span>'+cur()+money(p.price)+'</span></button>').join('')}</div>
+    <label for="r-start">New period starts<input class="in" id="r-start" type="date" value="${esc(s)}"></label>
+    <div class="seg" style="margin:12px 0"><button type="button" class="paid" data-rpay="Paid" aria-pressed="${pay==='Paid'}">Paid</button><button type="button" class="pend" data-rpay="Pending" aria-pressed="${pay!=='Paid'}">Not paid yet</button></div>
+    <div class="summary"><div><span>New valid till</span><b>${esc(nice(addMonths(s,p.months)))}</b></div><div style="text-align:right"><span>${esc(p.name)}</span><b>${esc(cur()+money(p.price))}</b></div></div>
+    <div class="sact" style="margin-top:12px"><button class="btn" data-act="close">Cancel</button><button class="btn hot" id="r-go">Renew</button></div>`);
+    $('#r-start').onchange=draw;
+    document.querySelectorAll('[data-rplan]').forEach(b=>b.onclick=()=>{plan=b.dataset.rplan;draw()});
+    document.querySelectorAll('[data-rpay]').forEach(b=>b.onclick=()=>{pay=b.dataset.rpay;draw()});
+    $('#r-go').onclick=()=>run('renewClient',[id,plan,$('#r-start').value,pay],'Plan renewed',()=>member(id));
+  };
+  draw();
+}
+
+/* ---------- render & events ---------- */
+function toast(t){const el=$('#toast');el.textContent=t;el.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>el.classList.remove('on'),2600)}
+function view(){const v=(location.hash||'#home').slice(1);return V[v]?v:'home'}
+function render(){
+  const v=view();
+  $('#gym').textContent=G();
+  $('#today').textContent=short(tdy());
+  $('#demo').hidden=!!S.settings.live;
+  document.querySelectorAll('nav a').forEach(a=>{if(a.dataset.v===v)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
+  const due=all().filter(c=>c.st==='soon'&&c.reminded!==tdy()).length;const b=$('#badge');b.hidden=!due;b.textContent=due;
+  if(v!=='add'){editId='';form=null}
+  $('#view').innerHTML=V[v]();
+  if(v==='add')bindForm();
+}
+function run(fn,args,msg,after){
+  return call(fn,...args).then(d=>{S=d;render();if(msg)toast(msg);after&&after()}).catch(e=>toast((e&&e.message)||'Something went wrong'));
+}
+function bindForm(){
+  const f=$('#f');updSum();
+  f.addEventListener('input',updSum);
+  f.querySelectorAll('[data-plan]').forEach(b=>b.onclick=()=>{form.plan=b.dataset.plan;const p=S.plans.find(x=>x.name===form.plan);
+    f.querySelectorAll('[data-plan]').forEach(x=>x.setAttribute('aria-pressed',x===b));$('#f-amount').value=p.price;updSum()});
+  f.querySelectorAll('[data-pay]').forEach(b=>b.onclick=()=>{form.payment=b.dataset.pay;f.querySelectorAll('[data-pay]').forEach(x=>x.setAttribute('aria-pressed',x===b));updSum()});
+  $('#cancel')&&($('#cancel').onclick=()=>{const id=editId;location.hash='#members';setTimeout(()=>member(id),50)});
+  f.onsubmit=e=>{e.preventDefault();const err=$('#ferr');err.hidden=true;
+    const data={id:editId,name:$('#f-name').value.trim(),phone:$('#f-phone').value,plan:form.plan,start:$('#f-start').value,amount:$('#f-amount').value,payment:form.payment,notes:$('#f-notes').value};
+    if(!data.name){err.textContent='Please enter the client name.';err.hidden=false;$('#f-name').focus();return}
+    if(String(data.phone).replace(/\D/g,'').length<10){err.textContent='Please enter a 10-digit WhatsApp number.';err.hidden=false;$('#f-phone').focus();return}
+    if(!data.start){err.textContent='Please pick a starting date.';err.hidden=false;return}
+    const btn=$('#save');btn.disabled=true;btn.textContent='Saving to sheet…';
+    const wasEdit=!!editId;
+    call('saveClient',data).then(d=>{S=d;editId='';form=null;
+      if(wasEdit){location.hash='#members';render();toast('Changes saved');setTimeout(()=>member(data.id),60);return}
+      const c=info(S.clients.filter(x=>x.name===data.name).slice(-1)[0]);
+      location.hash='#home';render();
+      openSheet(`<h2>${esc(first(c.name))} is in!</h2><p class="sub" style="margin-top:8px">Saved to your sheet. ${esc(c.plan)} plan, valid till ${esc(nice(c.expiry))}.</p>
+        <div class="sact"><div class="full">${waBtn(c,'welcome','Send welcome on WhatsApp',false).replace('class="btn wa','class="btn wa block')}</div>
+        <a class="btn" href="#add" data-act="close">Add another</a><button class="btn" data-act="close">Done</button></div>`);
+    }).catch(e=>{err.textContent=(e&&e.message)||'Could not save. Try again.';err.hidden=false;btn.disabled=false;btn.textContent=wasEdit?'Save changes':'Add member'});
+  };
+}
+
+document.addEventListener('click',e=>{
+  const t=e.target.closest('[data-open],[data-act],[data-f],[data-remind],#copy,#mail');if(!t)return;
+  if(t.dataset.remind){const id=t.dataset.remind;setTimeout(()=>call('markReminded',id).then(d=>{S=d;const open=$('#scrim').classList.contains('on');render();if(open&&$('#sheet').querySelector('[data-act]'))member(id)}).catch(()=>{}),400);return}
+  if(t.dataset.open){member(t.dataset.open);return}
+  if(t.dataset.f){filter=t.dataset.f;document.querySelectorAll('[data-f]').forEach(c=>c.setAttribute('aria-pressed',c===t));$('#mlist').innerHTML=memberList();return}
+  if(t.id==='copy'){navigator.clipboard?.writeText(reportText()).then(()=>toast('Report copied'),()=>toast('Select the text to copy'));return}
+  if(t.id==='mail'){t.disabled=true;call('sendReportNow').then(m=>{toast(String(m));t.disabled=false}).catch(err=>{toast(err.message||'Could not send');t.disabled=false});return}
+  const a=t.dataset.act,id=t.dataset.id;
+  if(a==='close'){closeSheet();return}
+  if(a==='paid')run('markPaid',[id],'Marked as paid',()=>member(id));
+  if(a==='renew')renew(id);
+  if(a==='edit'){closeSheet();const c=S.clients.find(x=>x.id===id);editId=id;form={plan:c.plan,start:c.start,payment:c.payment};
+    if(view()==='add')render();else location.hash='#add'}
+  if(a==='del'){if(t.dataset.sure){closeSheet();run('deleteClient',[id],'Member deleted')}else{t.dataset.sure='1';t.textContent='Tap again to delete for good'}}
+});
+document.addEventListener('input',e=>{if(e.target.id==='q'){query=e.target.value;$('#mlist').innerHTML=memberList()}});
+$('#scrim').addEventListener('click',e=>{if(e.target.id==='scrim')closeSheet()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSheet()});
+window.addEventListener('hashchange',()=>{render();window.scrollTo(0,0)});
+
+call('getData').then(d=>{S=d;render();$('#load').classList.add('off')}).catch(e=>{$('#load').textContent='Could not load: '+((e&&e.message)||e)});
+}
+</script>
+</body>
+</html>
