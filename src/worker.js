@@ -32,6 +32,14 @@ async function callGas(env, action, args) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    // Digital Asset Links for the Android app (removes the browser bar in the APK).
+    // Set TWA_PACKAGE and TWA_SHA256 in Cloudflare variables after building the APK.
+    if (url.pathname === '/.well-known/assetlinks.json') {
+      if (!env.TWA_PACKAGE || !env.TWA_SHA256) return new Response('Not configured', { status: 404 });
+      return json([{ relation: ['delegate_permission/common.handle_all_urls'],
+        target: { namespace: 'android_app', package_name: env.TWA_PACKAGE,
+          sha256_cert_fingerprints: String(env.TWA_SHA256).split(',').map(s => s.trim()).filter(Boolean) } }]);
+    }
     if (url.pathname === '/api') {
       try {
         if (request.method === 'GET') return json(await callGas(env, 'getData', []));

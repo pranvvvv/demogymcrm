@@ -5,6 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Gym CRM</title>
 <meta name="claude:search" content="A mobile-first gym membership app. Add a new member with name, phone, plan and start date, see who is active, ending soon or expired, mark payments, and open ready-to-send WhatsApp renewal and payment reminders. Includes a daily report screen. Coral and white app with a bottom tab bar, like a small CRM or member tracker.">
+<meta name="theme-color" content="#ff5a36">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="My Gym">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" type="image/png" href="/favicon.png">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@112,700;112,800;112,900&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -509,6 +516,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSheet()});
 window.addEventListener('hashchange',()=>{render();window.scrollTo(0,0)});
 
 const boot=d=>{S=d;render();$('#load').classList.add('off')};
+if(MODE==='api'&&'serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}));
 call('getData').then(boot).catch(e=>{
   if(MODE!=='api'){$('#load').textContent='Could not load: '+((e&&e.message)||e);return}
   const why=(e&&e.message)||String(e);MODE='demo';
