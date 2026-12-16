@@ -1,0 +1,15 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "demogymcrm",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api"]
+  },
+  "vars": {
+    "GAS_URL": "https://script.google.com/macros/s/AKfycbxEidxPvLvBjPA6jQgpiLnh-7npai1BQI5zoTEaI5Tftu8HDI8e8JPT0w5Q9da8ZP2t/exec"
+  }
+  // Secret GAS_KEY: set it in the Cloudflare dashboard (Settings > Variables and secrets), never here.
+}

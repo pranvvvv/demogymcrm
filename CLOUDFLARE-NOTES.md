@@ -53,27 +53,17 @@ Without a key, anyone who finds the URL can read and change members. In the **Se
 A: `API key`, B: a long random secret. From then on every call must send `key`.
 Keep the key in a Cloudflare Worker secret, never in browser code.
 
-## 3. Recommended Cloudflare setup
-Cloudflare Pages (the UI) + one Worker route `/api` that forwards to Apps Script and adds the key.
+## 3. Cloudflare setup (already in this repo)
+- `wrangler.jsonc` – Worker "demogymcrm", static files from `public/`, `GAS_URL` variable.
+- `public/index.html` – the app (same as Index.html). On Cloudflare it calls `/api`; if that fails it shows sample data and the reason.
+- `src/worker.js` – serves the app and forwards `/api` to Apps Script, adding the secret key.
 
-```js
-// worker: env.GAS_URL = web app URL, env.GAS_KEY = API key (wrangler secret put GAS_KEY)
-export default {
-  async fetch(req, env) {
-    if (req.method === 'GET') {
-      const r = await fetch(env.GAS_URL + '?api=getData&key=' + encodeURIComponent(env.GAS_KEY), { redirect: 'follow' });
-      return new Response(await r.text(), { headers: { 'content-type': 'application/json' } });
-    }
-    const body = await req.json();               // {action, args}
-    body.key = env.GAS_KEY;
-    const r = await fetch(env.GAS_URL, { method: 'POST', redirect: 'follow',
-      headers: { 'content-type': 'text/plain' }, body: JSON.stringify(body) });
-    return new Response(await r.text(), { headers: { 'content-type': 'application/json' } });
-  }
-};
-```
-The UI then calls `fetch('/api')` and `fetch('/api',{method:'POST',body:JSON.stringify({action,args})})`.
-To reuse Index.html: replace its `call()` function with that fetch, and read `.data` from the reply.
+Cloudflare dashboard (Workers & Pages > demogymcrm):
+- Build: deploy command `npx wrangler deploy`, no build command, root directory blank.
+- Settings > Variables and secrets: add **Secret** `GAS_KEY` = the "API key" from the sheet's Settings tab.
+- Test: open `https://<your-worker>.workers.dev/api` – it must show `{"ok":true,...}`.
+
+When you change Index.html, copy it to `public/index.html` too (both must stay the same).
 
 ## 4. Sheet structure
 **Clients** (row 1 = headers):

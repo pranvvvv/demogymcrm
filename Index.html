@@ -243,7 +243,12 @@ const Demo={
   markReminded(id){this.find(id).reminded=ymd(new Date());this.save();return this.out()},
   sendReportNow(){return 'In your live app this emails the report to you.'}
 };
-function call(fn,...a){return new Promise((res,rej)=>{if(LIVE){google.script.run.withSuccessHandler(res).withFailureHandler(rej)[fn](...a)}else{try{res(Demo[fn](...a))}catch(e){rej(e)}}})}
+/* MODE: 'gas' inside Apps Script, 'api' on Cloudflare (Worker at /api), 'demo' when no backend answers */
+let MODE=LIVE?'gas':(/^https?:$/.test(location.protocol)?'api':'demo');
+function call(fn,...a){
+  if(MODE==='api')return fetch('/api',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:fn,args:a})})
+    .then(r=>r.json()).then(j=>{if(!j.ok)throw new Error(j.error||'Server error');return j.data});
+  return new Promise((res,rej)=>{if(MODE==='gas'){google.script.run.withSuccessHandler(res).withFailureHandler(rej)[fn](...a)}else{try{res(Demo[fn](...a))}catch(e){rej(e)}}})}
 
 /* ---------- state ---------- */
 let S={settings:{},plans:[],clients:[],today:ymd(new Date())};
@@ -503,7 +508,12 @@ $('#scrim').addEventListener('click',e=>{if(e.target.id==='scrim')closeSheet()})
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSheet()});
 window.addEventListener('hashchange',()=>{render();window.scrollTo(0,0)});
 
-call('getData').then(d=>{S=d;render();$('#load').classList.add('off')}).catch(e=>{$('#load').textContent='Could not load: '+((e&&e.message)||e)});
+const boot=d=>{S=d;render();$('#load').classList.add('off')};
+call('getData').then(boot).catch(e=>{
+  if(MODE!=='api'){$('#load').textContent='Could not load: '+((e&&e.message)||e);return}
+  const why=(e&&e.message)||String(e);MODE='demo';
+  call('getData').then(d=>{boot(d);$('#demo').innerHTML='<b>Showing sample members.</b> Could not reach your Google Sheet: '+esc(why)});
+});
 }
 </script>
 </body>
