@@ -690,7 +690,7 @@ function trialNotice(){
   if(n>(ME.warnDays||0))return;
   try{if(localStorage.getItem(TOLD)===day)return;localStorage.setItem(TOLD,day)}catch(e){if(trialNotice.told)return;trialNotice.told=true}
   const when=ymd(end)===day?'today':ymd(end)===addDays(day,1)?'tomorrow':'on '+short(ymd(end));
-  openSheet(popTop('Your free trial ends '+when)+'<p class="sub" style="margin:0 0 16px">After that the app locks until you have a plan.</p>'+planList()+(ME.billing?'':payNote())+'<button class="btn hot block" data-act="close">Got it</button>','pop');
+  openSheet(popTop('Free trial ends '+when)+'<p class="sub" style="margin:0 4px 16px">After that the app locks until you have a plan.</p>'+planList()+(ME.billing?'':payNote())+'<button class="btn hot block" data-act="close">Got it</button>','pop');
 }
 document.addEventListener('visibilitychange',trialNotice);
 const IC={
