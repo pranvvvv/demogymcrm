@@ -1,11 +1,15 @@
-/** What gym owners pay. Change prices here only; every screen reads them from this list. */
+/** What owners pay. Every screen in the app and every email reads this list; the home and terms pages are checked against it by a test. */
 export const TRIAL_DAYS = 7;
+/** The pop-up in the app and the first email come this many days before the trial ends. */
+export const TRIAL_WARN_DAYS = 2;
 
-export const PLANS = [
-  { id: 'monthly', name: 'Monthly', months: 1, price: 600 },
-  { id: 'half_yearly', name: '6 months', months: 6, price: 3200 },
-  { id: 'yearly', name: 'Yearly', months: 12, price: 7000 },
+const plans = (monthly, quarterly, yearly) => [
+  { id: 'monthly', name: 'Monthly', months: 1, price: monthly },
+  { id: 'quarterly', name: '3 months', months: 3, price: quarterly },
+  { id: 'yearly', name: 'Yearly', months: 12, price: yearly },
 ];
+export const PLANS = { gym: plans(670, 1999, 7999), trainer: plans(370, 999, 3999) };
+export const plansFor = (kind) => PLANS[kind] || PLANS.gym;
 
 /** Can this owner use the app right now, and why? */
 export function accessOf(sub, now = Date.now()) {

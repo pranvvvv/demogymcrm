@@ -1,7 +1,7 @@
 # GymOS
 
 Gym owners and personal trainers sign in with Google, get their own Google Sheet, and track members, payments and renewals from their phone.
-7-day free trial, then ₹600 a month, ₹3,200 for 6 months or ₹7,000 a year.
+7-day free trial. Gyms then pay ₹670 a month, ₹1,999 for 3 months or ₹7,999 a year; trainers ₹370, ₹999 or ₹3,999.
 
 - `public/` landing page, app (`app.html`), policy pages, icons
 - `public/trainer.js` the personal trainer's pages, `public/trainer-rules.js` how sessions are counted (shared with the Worker)

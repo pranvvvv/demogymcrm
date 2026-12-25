@@ -29,9 +29,9 @@ export function fakeServices() {
     if (req.method === 'POST') {
       const row = await req.json();
       if (!f[table].has(row[pk])) {
-        const base = { subscriptions: { trial_ends_at: new Date(Date.now() + 7 * 864e5).toISOString(), plan: null, paid_until: null },
+        const base = { subscriptions: { trial_ends_at: new Date(Date.now() + 7 * 864e5).toISOString(), plan: null, paid_until: null, trial_mail: null },
           google_connections: { refresh_token_enc: null, spreadsheet_id: null, report_hour: 7, last_report_date: null },
-          profiles: { gym_name: '', whatsapp: '' } }[table];
+          profiles: { gym_name: '', whatsapp: '', kind: 'gym' } }[table];
         f[table].set(row[pk], { ...base, ...row });
       }
       return new Response(null, { status: 201 });
@@ -44,6 +44,12 @@ export function fakeServices() {
       const id = url.searchParams.get('id').slice(3);
       const p = f.profiles.get(id);
       return json(p ? [{ ...p, google_connections: f.google_connections.get(id), subscriptions: f.subscriptions.get(id) }] : []);
+    }
+    if (table === 'subscriptions') {
+      const [gt, lte] = ['gt', 'lte'].map((k) => Date.parse(url.searchParams.getAll('trial_ends_at').find((v) => v.startsWith(k + '.')).slice(k.length + 1)));
+      const told = url.searchParams.get('trial_mail') === 'is.null' ? [null] : [null, 'soon'];
+      return json([...f.subscriptions.values()].filter((s) => !s.paid_until && Date.parse(s.trial_ends_at) > gt && Date.parse(s.trial_ends_at) <= lte && told.includes(s.trial_mail))
+        .map((s) => ({ user_id: s.user_id, trial_ends_at: s.trial_ends_at, profiles: f.profiles.get(s.user_id) })));
     }
     const [gte, lte] = ['gte', 'lte'].map((k) => Number(url.searchParams.getAll('report_hour').find((v) => v.startsWith(k)).slice(4)));
     const day = url.searchParams.get('or').match(/lt\.([\d-]+)/)[1];
@@ -137,7 +143,7 @@ export function fakeServices() {
     }
     if (url.host === 'api.resend.com') {
       if (f.emailDown) return json({}, 500);
-      f.emails.push(await req.json());
+      f.emails.push({ ...await req.json(), once: req.headers.get('idempotency-key') });
       return json({ id: 'e1' });
     }
     return json({ error: 'unexpected ' + url.host }, 500);

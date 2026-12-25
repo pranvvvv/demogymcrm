@@ -99,10 +99,11 @@ export class Gym extends DurableObject {
     Object.assign(account.google, patch);
   }
 
-  /** The sheet decides. The account keeps a copy of the report hour, and of the names and number it was set up with. */
+  /** The sheet decides. The account keeps a copy of the report hour, of the names and number it was set up with, and of whether it is a gym or a trainer. */
   async matchAccount(account, s) {
     if (s.reportHour !== account.google.report_hour) await this.saveGoogle(account, { report_hour: s.reportHour });
-    const want = { gym: ['gym_name', s.gym], name: ['name', s.owner === 'Owner' ? '' : s.owner], whatsapp: ['whatsapp', s.ownerPhone] };
+    const want = { gym: ['gym_name', s.gym], name: ['name', s.owner === 'Owner' ? '' : s.owner], whatsapp: ['whatsapp', s.ownerPhone],
+      kind: ['kind', s.type] };
     const stale = Object.keys(want).filter((k) => want[k][1] && want[k][1] !== account[k]);
     if (!stale.length) return;
     // Already safe in the sheet. If this copy fails, the next visit tries again.
@@ -125,7 +126,7 @@ export class Gym extends DurableObject {
     }
     const made = await createSheet(await this.token(account), (type === 'trainer' ? newTrainerDoc : newSheetDoc)({ gym, owner: account.name, whatsapp: phone, email: account.email }));
     await this.saveGoogle(account, { spreadsheet_id: made.spreadsheetId, report_hour: 7, last_report_date: today() });
-    await updateProfile(this.env, account.id, { gym_name: gym, whatsapp: phone });
+    await updateProfile(this.env, account.id, { gym_name: gym, whatsapp: phone, kind: type });
     return null;
   }
 
@@ -135,7 +136,7 @@ export class Gym extends DurableObject {
     await checkExistingSheet(token, id);
     const { settings } = await openAnySheet(token, id, account.email);
     await this.saveGoogle(account, { spreadsheet_id: id, report_hour: settings.reportHour, last_report_date: today() });
-    await updateProfile(this.env, account.id, { gym_name: settings.gym, whatsapp: settings.ownerPhone });
+    await updateProfile(this.env, account.id, { gym_name: settings.gym, whatsapp: settings.ownerPhone, kind: settings.type });
     return null;
   }
 

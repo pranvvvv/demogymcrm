@@ -4,6 +4,7 @@ import { beforeEach, test } from 'node:test';
 import vm from 'node:vm';
 import { HEADERS, addDays, addMonths, cleanPhone, fromCell, hourNow, newSheetDoc, toSerial, today } from '../src/gym.js';
 import { PLANS, accessOf } from '../src/plans.js';
+import { trialEmail } from '../src/report.js';
 import { ORIGIN, act, f, get, gym, mf, post, signIn, start } from './helpers.js';
 
 beforeEach(() => start());
@@ -28,7 +29,10 @@ test('date and phone rules match the current app (Code.gs)', () => {
 test('prices on the public pages match src/plans.js', () => {
   for (const page of ['index', 'terms']) {
     const html = readFileSync(`public/${page}.html`, 'utf8');
-    for (const p of PLANS) assert.ok(html.includes('₹' + p.price.toLocaleString('en-IN')), page + ' ' + p.name);
+    const want = Object.values(PLANS).flat().map((p) => '₹' + p.price.toLocaleString('en-IN'));
+    for (const p of want) assert.ok(html.includes(p), page + ' ' + p);
+    // and no old price is left behind
+    if (page === 'terms') assert.deepEqual(html.match(/₹[\d,]*\d/g).sort(), want.sort());
   }
 });
 
@@ -383,4 +387,44 @@ test('a sheet without Settings and Plans tabs gets them on the first change', as
   const d = (await act(cookie, 'getData')).data;
   assert.deepEqual([d.settings.gym, d.plans.map((p) => p.price)], ['Named', [1001, 2701, 5001, 9001]]);
   assert.deepEqual(Object.keys(f.sheets.get(id).tabs), ['Clients', 'Settings', 'Plans']);
+});
+
+test('trial emails: two days before the end and once it is over, each only once, never at night, with the right prices', async () => {
+  const { cookie } = await signIn();
+  await post('/api/setup', cookie, { gym: 'Asha Fitness', whatsapp: '9876543210', type: 'trainer' });
+  const sub = f.subscriptions.get('user-g1'), at = (d) => new Date(Date.now() + d * 864e5).toISOString();
+  const cron = async (utc = '06:00') => (await mf.getWorker()).scheduled({ cron: '*/10 * * * *', scheduledTime: new Date(`2026-12-26T${utc}:00Z`) });
+  await cron();
+  assert.equal(f.emails.length, 0); // 7 days left
+  sub.trial_ends_at = at(1.9);
+  await cron('20:00'); // 1:30 at night in India
+  assert.equal(f.emails.length, 0);
+  f.emailDown = true; await cron();
+  assert.equal(sub.trial_mail, null);
+  f.emailDown = false; await cron(); await cron();
+  assert.equal(f.emails.length, 1);
+  assert.match(f.emails[0].subject, /trial ends on/);
+  assert.match(f.emails[0].text, /₹370[\s\S]*₹999[\s\S]*₹3,999/);
+  assert.equal(f.emails[0].once, 'trial-soon-user-g1');
+  sub.trial_ends_at = at(-0.1); await cron(); await cron();
+  assert.equal(f.emails.length, 2);
+  assert.match(f.emails[1].subject, /has ended/);
+  Object.assign(sub, { trial_mail: null, paid_until: at(30), plan: 'monthly' }); await cron();
+  assert.equal(f.emails.length, 2); // paid: no more trial emails
+});
+
+test('trial email text', () => {
+  const m = trialEmail('soon', { gym_name: 'A <b> Gym', kind: 'gym' }, '2027-01-01T18:40:00Z', 'https://x');
+  assert.equal(m.subject, 'Your GymOS free trial ends on 2 Jan 2027'); // already the 2nd in India
+  assert.ok(m.html.includes('A &lt;b&gt; Gym') && !m.html.includes('<b>'));
+  assert.match(m.text, /₹670[\s\S]*₹1,999[\s\S]*₹7,999/);
+});
+
+test('the account knows a gym from a trainer, so each sees its own prices', async () => {
+  const cookie = await gym();
+  const price = async () => (await (await get('/api/me', cookie)).json()).data.plans.map((p) => p.price);
+  assert.deepEqual(await price(), [670, 1999, 7999]);
+  f.profiles.get('user-g1').kind = 'trainer'; // an account made before this was stored: the sheet puts it right
+  await get('/api/me', cookie); await act(cookie, 'getData');
+  assert.deepEqual(await price(), [670, 1999, 7999]);
 });

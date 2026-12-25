@@ -677,7 +677,22 @@ function accountBar(){
   t.hidden=ME.access.status!=='trial';t.textContent=daysText(ME.access.daysLeft)+' left';
 }
 function planList(){return '<div class="price">'+ME.plans.map(p=>'<div class="plan"><span><b>'+esc(p.name)+'</b><span>'+esc(perMonth(p))+'</span></span><span class="amt">₹'+esc(money(p.price))+'</span></div>').join('')+'</div>'}
-const payNote='<p class="note">Online payment is not open yet. Your members are safe in your Google Sheet.</p>';
+const payNote=()=>'<p class="note">Online payment is not open yet. <a href="/contact" target="_blank" rel="noopener">Contact us</a> to keep using GymOS. Everything you saved stays in your Google Sheet.</p>';
+/* The free trial is about to end: say so once a day. An app left open on the home screen asks again when it comes back to the front. */
+const TOLD='gymos-trial-told';
+function trialNotice(){
+  if(!ME||!ready||gated||document.hidden||ME.access.status!=='trial'||$('#scrim').classList.contains('on'))return;
+  const end=new Date(ME.access.until),n=Math.ceil((end-Date.now())/864e5),day=ymd(new Date());
+  if(n<1){ // it ended while the app was open: the account's answer brings up the plans screen
+    if(Date.now()-(trialNotice.asked||0)>6e4){trialNotice.asked=Date.now();start()}
+    return;
+  }
+  if(n>(ME.warnDays||0))return;
+  try{if(localStorage.getItem(TOLD)===day)return;localStorage.setItem(TOLD,day)}catch(e){if(trialNotice.told)return;trialNotice.told=true}
+  const when=ymd(end)===day?'today':ymd(end)===addDays(day,1)?'tomorrow':'on '+short(ymd(end));
+  openSheet(popTop('Your free trial ends '+when)+'<p class="sub" style="margin:0 0 16px">After that the app locks until you have a plan.</p>'+planList()+(ME.billing?'':payNote())+'<button class="btn hot block" data-act="close">Got it</button>','pop');
+}
+document.addEventListener('visibilitychange',trialNotice);
 const IC={
   home:'<path d="M4 10.5l8-6.5 8 6.5V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z"/>',
   gear:'<path d="M4 7h9M17.5 7H20M4 17h2.5M11 17h9"/><circle cx="15.2" cy="7" r="2.2"/><circle cx="8.8" cy="17" r="2.2"/>',
@@ -700,7 +715,7 @@ function sidePanel(){
   const go=(attr,n,label,value='')=>'<a class="go" '+attr+'>'+icon(n)+'<span>'+label+'</span>'+(value?'<em>'+esc(value)+'</em>':'')+'</a>';
   const page=(v,n,label)=>go('href="#'+v+'" data-act="close"'+(at===v?' aria-current="page"':''),n,label);
   openSheet(top+'<div class="menu">'+(gated?'':page('home','home','Dashboard')+(isT()?page('report','chart','Report'):'')+page('settings','gear','Settings'))+
-    (ME?go('href="#" data-go="plans"','card','GymOS plan',myPlan())+(ME.sheetUrl?go('href="'+esc(ME.sheetUrl)+'" target="_blank" rel="noopener"','sheet','Google Sheet'):''):'')+
+    (ME&&ME.sheetUrl?go('href="#" data-go="plans"','card','GymOS plan',myPlan())+(ME.sheetUrl?go('href="'+esc(ME.sheetUrl)+'" target="_blank" rel="noopener"','sheet','Google Sheet'):''):'')+
     go('href="/contact" target="_blank" rel="noopener"','help','Help')+'</div><div class="menu end">'+
     (ME?go('href="#" data-go="logout"','out','Sign out'):go('href="/auth/google"','out','Continue with Google'))+'</div>','side');
 }
@@ -838,7 +853,7 @@ document.addEventListener('click',e=>{
   if(t.dataset.field)editField(t.dataset.field);
   else editPlan(t.dataset.editplan==='new'?-1:Number(t.dataset.editplan));
 });
-function plansSheet(){openSheet('<h2 style="margin-bottom:14px">Plans</h2>'+planList()+(ME.billing?'':payNote)+'<button class="btn block" data-act="close">Close</button>')}
+function plansSheet(){openSheet('<h2 style="margin-bottom:14px">Plans</h2>'+planList()+(ME.billing?'':payNote())+'<button class="btn block" data-act="close">Close</button>')}
 
 const GATE={
   setup:()=>`<h1>Set up GymOS</h1><p>We'll make a Google Sheet in your own Drive. Your members or clients are saved there and nowhere else.</p>
@@ -854,8 +869,8 @@ const GATE={
   sheet_missing:()=>`<h1>We can't find your sheet</h1><p>Your Google Sheet or its Clients tab was deleted. If the sheet is in your Google Drive bin, restore it and try again.</p>
     <p class="err" id="gerr" role="alert" hidden></p>
     <div class="actions"><button class="btn hot" data-go="retry">Try again</button><a class="btn" href="https://drive.google.com/drive/trash" target="_blank" rel="noopener">Open Drive bin</a><button class="btn" data-go="replace">Start a new sheet</button></div>`,
-  plan_needed:()=>`<h1>${ME.access.status==='plan_ended'?'Your plan has ended':'Your free trial has ended'}</h1><p>Pick a plan to keep adding members and sending reminders. Everything you saved is still in your Google Sheet.</p>
-    ${planList()}${ME.billing?'':payNote}
+  plan_needed:()=>`<h1>${ME.access.status==='plan_ended'?'Your plan has ended':'Your free trial has ended'}</h1><p>You need a plan to keep adding people and sending reminders.</p>
+    ${planList()}${ME.billing?'':payNote()}
     <div class="actions">${ME.sheetUrl?'<a class="btn" href="'+esc(ME.sheetUrl)+'" target="_blank" rel="noopener">Open my Google Sheet</a>':''}<button class="btn" data-go="logout">Sign out</button></div>`,
   error:m=>`<h1>Could not load GymOS</h1><p>${esc(m)}</p><button class="btn hot" data-go="retry">Try again</button>`,
 };
@@ -929,7 +944,7 @@ function start(){
     if(!me.access.ok)return gate('plan_needed');
     if(!me.googleOk)return gate('reconnect');
     if(!me.sheetUrl)return gate('setup');
-    return members.then(d=>{const first=!ready||gated;show();take(d);if(first){render();shortcut()}});
+    return members.then(d=>{const first=!ready||gated;show();take(d);if(first){render();shortcut()}trialNotice()});
   }).catch(e=>{
     if(GATES.includes(e.code))gate(e.code);
     else if(ready&&!gated)toast(e.message+' Showing your last saved view.');

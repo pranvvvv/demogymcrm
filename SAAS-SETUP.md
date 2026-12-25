@@ -5,7 +5,7 @@ Merging to `main` makes Cloudflare replace the current live app, so finish steps
 Never put secrets in GitHub or in chat.
 
 ## 1. Supabase
-1. SQL Editor > New query > paste `supabase/migrations/0001_saas.sql` > Run.
+1. SQL Editor > New query > paste `supabase/migrations/0001_saas.sql` > Run. Do the same with `0002_kind_and_trial_mail.sql`.
 2. Project Settings > API Keys: copy a **secret** key (starts with `sb_secret_`).
 3. After step 2 below: Authentication > Sign In / Providers > Google > turn on, paste the Google client ID, save. The secret is not needed there.
 
@@ -30,8 +30,8 @@ Workers & Pages > gymcrm > Settings > Variables and secrets.
 | `GOOGLE_CLIENT_SECRET` | Secret | From step 2 |
 | `GOOGLE_API_KEY`, `GOOGLE_APP_ID` | Text | Optional. The API key, and the Google Cloud project **number** |
 | `APP_URL` | Text | `APP`, used by the morning alert, email and WhatsApp test |
-| `RESEND_API_KEY` | Secret | For morning emails. Needs your own domain verified in Resend |
-| `EMAIL_FROM` | Text | For example `GymOS <reports@yourdomain.com>` |
+| `RESEND_API_KEY` | Secret | For morning and trial emails. A **Sending access** key from Resend. Nothing is emailed until this is set |
+| `EMAIL_FROM` | Text | For example `GymOS <hello@yourdomain.com>`, on a domain verified in Resend. A workers.dev address cannot send email |
 
 `GAS_URL` and `GAS_KEY` belong to the old version and can be deleted after launch.
 

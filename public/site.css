@@ -57,6 +57,7 @@ section.block{padding:clamp(64px,10vw,112px) 0 0}
 .split+.split,.split+.does{margin-top:clamp(56px,8vw,88px)}
 @media(min-width:860px){.does.one{grid-template-columns:1fr}.split{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:56px}.split.flip .shot{order:-1}.split.flip{grid-template-columns:minmax(0,1fr) minmax(0,1.15fr)}.split.flip .shot img{transform:rotateY(16deg) rotateX(7deg);box-shadow:0 0 0 1.5px #6b6b75,-14px 10px 0 -2px #2c2c32,-34px 40px 50px -10px #000;animation:none}}
 .prices{display:grid;margin-top:32px;padding:4px 20px;border-radius:28px;background:var(--card);box-shadow:var(--lift)}
+.pay{display:grid;gap:32px;margin-top:32px}.pay .prices{margin-top:14px}@media(min-width:760px){.pay{grid-template-columns:1fr 1fr}}
 .prices div{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:20px 0}
 .prices div+div{border-top:1px solid var(--line)}
 .prices span{color:var(--mute);font-size:15px;display:block}
