@@ -692,9 +692,11 @@ const CROSS='<button class="x" type="button" data-act="close" aria-label="Close"
 const myPlan=()=>ME.access.status==='trial'?'Free trial':((ME.plans.find(p=>p.id===ME.access.plan)||{}).name||'');
 const planUntil=()=>nice(ymd(new Date(ME.access.until)));
 /* The panel behind the round button at the top right. */
+/* theme.js, loaded with the page, does the switching. */
+const FLIP='<button class="lamp" type="button" aria-label="Switch between light and dark"><svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/></svg><svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/></svg></button>';
 function sidePanel(){
   const at=view(),name=gated&&ME?ME.gym||'GymOS':G();
-  const top='<div class="side-top"><div><h2>'+esc(name)+'</h2><p>'+esc(ME?ME.email:ownerName())+'</p></div>'+CROSS+'</div>';
+  const top='<div class="side-top"><div><h2>'+esc(name)+'</h2><p>'+esc(ME?ME.email:ownerName())+'</p></div><span class="acts">'+FLIP+CROSS+'</span></div>';
   const go=(attr,n,label,value='')=>'<a class="go" '+attr+'>'+icon(n)+'<span>'+label+'</span>'+(value?'<em>'+esc(value)+'</em>':'')+'</a>';
   const page=(v,n,label)=>go('href="#'+v+'" data-act="close"'+(at===v?' aria-current="page"':''),n,label);
   openSheet(top+'<div class="menu">'+(gated?'':page('home','home','Dashboard')+(isT()?page('report','chart','Report'):'')+page('settings','gear','Settings'))+

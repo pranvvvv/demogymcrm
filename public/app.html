@@ -7,6 +7,7 @@
 <meta name="claude:search" content="A mobile-first gym membership app. Add a new member with name, phone, plan and start date, see who is active, ending soon or expired, mark payments, and open ready-to-send WhatsApp renewal and payment reminders. Includes a daily report screen. Coral and white app with a bottom tab bar, like a small CRM or member tracker.">
 <meta name="theme-color" content="#f1f0ed" media="(prefers-color-scheme:light)">
 <meta name="theme-color" content="#0b0b0d" media="(prefers-color-scheme:dark)">
+<script src="/theme.js"></script>
 <!-- No apple-mobile-web-app-status-bar-style: with black-translucent, iOS 26 lays the page under the clock and blurs it. -->
 <meta name="robots" content="noindex">
 <meta name="mobile-web-app-capable" content="yes">
@@ -92,7 +93,7 @@ box-shadow:inset 0 1px 0 #ffffff26,0 18px 34px -20px #000000b3}
 .list .row+.row::before,.card .mgrid .row+.row::before{content:"";position:absolute;top:0;left:54px;right:0;height:1px;background:var(--line)}
 .av{width:42px;height:42px;border-radius:14px;display:grid;place-items:center;font-weight:700;font-size:15px;flex:none;background:var(--card2);box-shadow:inset 0 1px 0 #ffffff59,inset 0 -2px 3px #0000001a}
 .av.soon{background:linear-gradient(#ff7350,#e23f17);color:#fff}.av.expired{background:light-dark(#f5d3d8,#3a1a20);color:var(--red)}.av.active{background:light-dark(#dfe5ff,#1e2644);color:var(--blue)}
-:root[data-theme=dark] .av{box-shadow:none}@media(prefers-color-scheme:dark){.av{box-shadow:inset 0 1px 0 #ffffff1f}}
+:root[data-theme=dark] .av{box-shadow:inset 0 1px 0 #ffffff1f}
 .who{flex:1;min-width:0}
 .who b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .who span{font-size:13px;color:var(--mute);display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -239,6 +240,10 @@ nav a .badge{position:absolute;left:calc(50% + 5px);top:3px;background:var(--hot
 .side .grab{display:none}
 .side-top{display:flex;justify-content:space-between;gap:8px;padding:0 12px 18px 20px}
 .side-top h2{font:600 18px/1.3 var(--body);overflow-wrap:anywhere}
+.lamp{width:44px;height:44px;padding:0;border:0;border-radius:50%;background:none;color:var(--mute);display:grid;place-items:center;flex:none;cursor:pointer}
+.lamp svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}.lamp:active{color:var(--ink)}
+:root[data-theme=dark] .moon,:root:not([data-theme=dark]) .sun{display:none}
+.side-top .acts{display:flex;flex:none;margin:-9px 0 0}.side-top .acts .x{margin:0}
 .side-top p{margin:3px 0 0;font-size:13.5px;line-height:1.35;color:var(--mute);overflow-wrap:anywhere}
 .side-top .x{margin:-9px 0 0;flex:none}.side-top .x svg{background:none;width:36px;height:36px}
 .menu{border-top:1px solid var(--line);padding:8px 0}.menu.end{margin-top:auto}

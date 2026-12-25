@@ -1,6 +1,6 @@
 // GymOS service worker: keeps the app shell for offline, and shows the morning alert.
-const CACHE = 'gymos-v3';
-const SHELL = ['/app', '/app.js', '/trainer.js', '/trainer-rules.js', '/fonts/fonts.css', '/fonts/inter.woff2', '/fonts/inter-rupee.woff2', '/fonts/archivo.woff2', '/fonts/archivo-rupee.woff2',
+const CACHE = 'gymos-v4';
+const SHELL = ['/app', '/app.js', '/trainer.js', '/trainer-rules.js', '/theme.js', '/fonts/fonts.css', '/fonts/inter.woff2', '/fonts/inter-rupee.woff2', '/fonts/archivo.woff2', '/fonts/archivo-rupee.woff2',
   '/manifest.webmanifest', '/icons/icon-192.png?v=2', '/icons/icon-512.png?v=2', '/icons/mark.png?v=2', '/favicon.png?v=2'];
 const SCRIPTS = ['/app.js', '/trainer.js', '/trainer-rules.js'];
 
