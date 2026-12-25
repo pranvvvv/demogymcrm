@@ -1,39 +1,57 @@
 /**
  * One Gym object per owner. It runs that owner's actions one at a time (as the Apps Script lock did),
- * so two phones saving together cannot overwrite each other. It keeps a short-lived Google
- * access key in memory only and stores no member data.
+ * so two phones saving together cannot overwrite each other.
+ * Kept in memory only, to save trips: the account, a short-lived Google access key and the sheet's tab list.
+ * Kept in storage: IDs of recent saves, and which phones want the morning alert. Never any member data.
  */
 import { DurableObject } from 'cloudflare:workers';
 import { AppError, createSheet, refreshAccess } from './google.js';
-import { GymSheet, checkExistingSheet, cleanPhone, newSheetDoc, today } from './gym.js';
+import { GymSheet, checkExistingSheet, cleanPhone, needReminder, newSheetDoc, today } from './gym.js';
+import { log, logError } from './log.js';
 import { accessOf } from './plans.js';
-import { reportEmail, sendEmail } from './report.js';
+import { checkEndpoint, newPushKeys, sendPush } from './push.js';
+import { canEmail, nice, reportEmail, sendEmail } from './report.js';
 import { open } from './crypto.js';
 import { getAccount, updateGoogle, updateProfile } from './supabase.js';
+import { sendReminder, testNumbers } from './whatsapp.js';
 
 const ACTIONS = ['saveClient', 'markPaid', 'renewClient', 'deleteClient', 'markReminded'];
+const ACCOUNT_MS = 60_000, TABS_MS = 600_000, KEEP_IDS = 300, MAX_PHONES = 10;
 
 export class Gym extends DurableObject {
   queue = Promise.resolve();
+  known = null; // { account, until }
   key = null; // { sealed, token, until }
+  tabs = null; // { id, info, until }
   lastEmail = 0;
 
   /** Every call waits its turn and answers { ok, data } or { ok, error, code }. */
   run(userId, job, args = []) {
     const turn = this.queue.then(async () => {
       try {
-        const account = await getAccount(this.env, userId);
+        const account = await this.account(userId);
         if (!account) throw new AppError('Please sign in again.', 'signed_out');
         if (!accessOf(account.sub).ok) throw new AppError('Your plan has ended.', 'plan_needed');
         return { ok: true, data: await this[job](account, ...args) };
       } catch (err) {
-        if (!(err instanceof AppError)) console.error(job, err && err.stack || err);
+        if (!(err instanceof AppError)) logError('gym_job_failed', err, { job });
+        // Whatever went wrong may be fixed outside (payment, sign-in, sheet), so look again next time.
+        this.known = this.tabs = null;
         return { ok: false, error: err instanceof AppError ? err.message : 'Something went wrong. Please try again.', code: err.code };
       }
     });
     this.queue = turn;
     return turn;
   }
+
+  async account(userId) {
+    if (this.known && this.known.until > Date.now()) return this.known.account;
+    const account = await getAccount(this.env, userId);
+    this.known = account && { account, until: Date.now() + ACCOUNT_MS };
+    return account;
+  }
+  /** Opening the app or signing in always looks at the account afresh. */
+  async refresh(userId) { this.known = null; return this.account(userId); }
 
   async token({ id, google }) {
     const sealed = google.refresh_token_enc;
@@ -47,15 +65,33 @@ export class Gym extends DurableObject {
   }
 
   async sheet(account) {
-    if (!account.google.spreadsheet_id) throw new AppError('Set up your Google Sheet first.', 'setup');
-    return new GymSheet(await this.token(account), account.google.spreadsheet_id, account.email).load();
+    const id = account.google.spreadsheet_id;
+    if (!id) throw new AppError('Set up your Google Sheet first.', 'setup');
+    const token = await this.token(account);
+    const info = this.tabs && this.tabs.id === id && this.tabs.until > Date.now() ? this.tabs.info : undefined;
+    const load = (known) => new GymSheet(token, id, account.email, known).load();
+    // A remembered tab may have been renamed since, so check the list again before giving up.
+    const sheet = await load(info).catch((err) => { if (info) return load(); throw err; });
+    if (sheet.info !== info) this.tabs = { id, info: sheet.info, until: Date.now() + TABS_MS };
+    return sheet;
   }
 
-  async action(account, name, args) {
+  /** `once` is the save's own ID. If the same save arrives twice (bad signal, double tap) it is done only once. */
+  async action(account, name, args, once) {
     if (name !== 'getData' && !ACTIONS.includes(name)) throw new AppError('Unknown action');
     const sheet = await this.sheet(account);
-    if (sheet.settings.reportHour !== account.google.report_hour) await updateGoogle(this.env, account.id, { report_hour: sheet.settings.reportHour });
-    return name === 'getData' ? sheet.data() : sheet[name](...args);
+    if (sheet.settings.reportHour !== account.google.report_hour) await this.saveGoogle(account, { report_hour: sheet.settings.reportHour });
+    if (name === 'getData') return sheet.data();
+    const done = once ? await this.ctx.storage.get('done') || [] : [];
+    if (once && done.includes(once)) return sheet.data();
+    const data = await sheet[name](...args);
+    if (once) await this.ctx.storage.put('done', [...done, once].slice(-KEEP_IDS));
+    return data;
+  }
+
+  async saveGoogle(account, patch) {
+    await updateGoogle(this.env, account.id, patch);
+    Object.assign(account.google, patch);
   }
 
   /** Makes the owner's sheet. `replace` is only for a sheet that was deleted. */
@@ -70,7 +106,7 @@ export class Gym extends DurableObject {
       if (!gone) return null;
     }
     const made = await createSheet(await this.token(account), newSheetDoc({ gym, owner: account.name, whatsapp: phone, email: account.email }));
-    await updateGoogle(this.env, account.id, { spreadsheet_id: made.spreadsheetId, report_hour: 7, last_report_date: today() });
+    await this.saveGoogle(account, { spreadsheet_id: made.spreadsheetId, report_hour: 7, last_report_date: today() });
     await updateProfile(this.env, account.id, { gym_name: gym, whatsapp: phone });
     return null;
   }
@@ -80,7 +116,7 @@ export class Gym extends DurableObject {
     const token = await this.token(account);
     await checkExistingSheet(token, id);
     const { settings } = await new GymSheet(token, id, account.email).load();
-    await updateGoogle(this.env, account.id, { spreadsheet_id: id, report_hour: settings.reportHour, last_report_date: today() });
+    await this.saveGoogle(account, { spreadsheet_id: id, report_hour: settings.reportHour, last_report_date: today() });
     await updateProfile(this.env, account.id, { gym_name: settings.gym, whatsapp: settings.ownerPhone });
     return null;
   }
@@ -88,13 +124,69 @@ export class Gym extends DurableObject {
   /** Short-lived key for Google's own file picker. It only reaches files this app made or was given. */
   async pickerToken(account) { return this.token(account); }
 
-  async report(account, appUrl, manual) {
-    if (manual && Date.now() - this.lastEmail < 6e4) throw new AppError('Report already sent. Try again in a minute.');
+  /* ---------------- morning alert on the owner's phone ---------------- */
+  async pushKey() {
+    let push = await this.ctx.storage.get('push');
+    if (!push) await this.ctx.storage.put('push', push = { keys: await newPushKeys(), phones: [] });
+    return push.keys.publicKey;
+  }
+  async pushOn(_account, endpoint) {
+    endpoint = checkEndpoint(endpoint);
+    await this.pushKey();
+    const push = await this.ctx.storage.get('push');
+    await this.ctx.storage.put('push', { ...push, phones: [...push.phones.filter((p) => p !== endpoint), endpoint].slice(-MAX_PHONES) });
+    return null;
+  }
+  async pushOff(_account, endpoint) {
+    const push = await this.ctx.storage.get('push');
+    if (push) await this.ctx.storage.put('push', { ...push, phones: push.phones.filter((p) => p !== endpoint) });
+    return null;
+  }
+  async alertPhones(appUrl) {
+    const push = await this.ctx.storage.get('push');
+    const gone = [];
+    await Promise.all(push.phones.map((p) => sendPush(push.keys, p, appUrl)
+      .then((ok) => { if (!ok) gone.push(p); }, (err) => logError('push_failed', err))));
+    if (gone.length) await this.ctx.storage.put('push', { ...push, phones: push.phones.filter((p) => !gone.includes(p)) });
+  }
+
+  /** Official WhatsApp test sends: only members whose number is on the test list, once per plan period. */
+  async autoRemind(sheet, due, numbers) {
+    for (const c of due.filter((c) => numbers.includes(c.phone))) {
+      try {
+        await sendReminder(this.env, c, sheet.settings.gym, nice(c.expiry));
+        await sheet.markReminded(c.id);
+        log('whatsapp_sent');
+      } catch (err) { logError('whatsapp_failed', err); }
+    }
+  }
+
+  /** The owner's own "Email me now" button. */
+  async report(account, appUrl) {
+    if (Date.now() - this.lastEmail < 6e4) throw new AppError('Report already sent. Try again in a minute.');
     const sheet = await this.sheet(account);
     const to = sheet.settings.ownerEmail;
     await sendEmail(this.env, to, reportEmail(sheet.data(), accessOf(account.sub), appUrl));
     this.lastEmail = Date.now();
-    if (!manual) await updateGoogle(this.env, account.id, { last_report_date: today() });
     return 'Report sent to ' + to;
+  }
+
+  /** Once a day at the owner's hour. The email goes first: if it fails, the whole morning is tried again later. */
+  async morning(account, appUrl) {
+    const push = await this.ctx.storage.get('push');
+    const alerts = push && push.phones.length, numbers = testNumbers(this.env);
+    if (canEmail(this.env) || alerts || numbers.length) {
+      const sheet = await this.sheet(account);
+      const data = sheet.data();
+      const due = needReminder(data);
+      if (canEmail(this.env)) {
+        await sendEmail(this.env, sheet.settings.ownerEmail, reportEmail(data, accessOf(account.sub), appUrl));
+        this.lastEmail = Date.now();
+      }
+      await this.saveGoogle(account, { last_report_date: today() });
+      await this.autoRemind(sheet, due, numbers);
+      if (alerts && due.length) await this.alertPhones(appUrl);
+    } else await this.saveGoogle(account, { last_report_date: today() });
+    return null;
   }
 }

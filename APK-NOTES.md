@@ -1,4 +1,4 @@
-# Android APK for My Gym CRM (free)
+# Android APK for GymOS (free)
 
 Live app: https://gymcrm.pranavdevlpr18.workers.dev
 
@@ -11,7 +11,7 @@ The site had no web app manifest, no service worker and no icons. Now it has:
 2. Go to https://www.pwabuilder.com, paste `https://gymcrm.pranavdevlpr18.workers.dev`, click Start.
 3. Click **Package for stores → Android → Generate Package**.
    - Package ID: e.g. `dev.workers.pranavdevlpr18.gymcrm` (keep it; never change later)
-   - App name: My Gym CRM, Short name: My Gym
+   - App name: GymOS, Short name: GymOS
    - Signing key: **Create new** (fill your name, org "My Gym")
 4. Download the zip. Inside:
    - `*.apk` – install on phones (allow "Install unknown apps")

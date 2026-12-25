@@ -1,13 +1,15 @@
 /** Small Supabase client: sign-in and the customer tables. Uses the secret key, so it runs only in the Worker. */
+import { log } from './log.js';
+
 async function sb(env, method, path, { body, prefer } = {}) {
   if (!env.SUPABASE_URL || !env.SUPABASE_SECRET_KEY) throw new Error('Supabase is not connected yet.');
   const headers = { apikey: env.SUPABASE_SECRET_KEY, authorization: 'Bearer ' + env.SUPABASE_SECRET_KEY };
   if (body !== undefined) headers['content-type'] = 'application/json';
   if (prefer) headers.prefer = prefer;
-  const res = await fetch(env.SUPABASE_URL.replace(/\/$/, '') + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  const res = await fetch(env.SUPABASE_URL.replace(/\/$/, '') + path, { method, headers, signal: AbortSignal.timeout(15000), body: body === undefined ? undefined : JSON.stringify(body) });
   const text = await res.text();
   if (!res.ok) {
-    console.error('supabase', method, path.split('?')[0], res.status, text.slice(0, 300));
+    log('supabase_failed', { level: 'error', method, path: path.split('?')[0], status: res.status });
     throw new Error('Could not reach your account. Please try again.');
   }
   return text ? JSON.parse(text) : null;

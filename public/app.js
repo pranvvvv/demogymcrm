@@ -1,0 +1,559 @@
+const WA_ICON='<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 0 0-8.66 15l-1.3 4.76 4.88-1.28A10 10 0 1 0 12 2zm0 1.8a8.2 8.2 0 1 1-4.2 15.25l-.3-.18-2.9.76.78-2.83-.2-.31A8.2 8.2 0 0 1 12 3.8zm-3.2 4.3c-.2 0-.5.07-.77.36-.26.29-1 .98-1 2.4s1.03 2.78 1.17 2.97c.14.2 2 3.07 4.87 4.3 2.4 1.03 2.88.82 3.4.77.52-.05 1.68-.69 1.92-1.35.24-.66.24-1.23.17-1.35-.07-.12-.26-.19-.55-.33-.29-.15-1.68-.83-1.94-.92-.26-.1-.45-.15-.64.14-.19.29-.74.92-.9 1.11-.17.2-.34.22-.62.07-.29-.14-1.2-.44-2.3-1.42-.85-.76-1.42-1.7-1.59-1.98-.17-.29-.02-.44.12-.59.13-.13.29-.34.43-.5.15-.17.2-.29.29-.48.1-.2.05-.36-.02-.5-.07-.15-.63-1.55-.88-2.12-.22-.53-.45-.46-.62-.47h-.53z"/></svg>';
+const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const DAY=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+const pad=n=>String(n).padStart(2,'0');
+const ymd=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const pd=s=>{const m=String(s||'').match(/^(\d{4})-(\d{2})-(\d{2})$/);return m?new Date(+m[1],m[2]-1,+m[3]):null};
+const nice=s=>{const d=pd(s);return d?d.getDate()+' '+MON[d.getMonth()]+' '+d.getFullYear():''};
+const short=s=>{const d=pd(s);return d?d.getDate()+' '+MON[d.getMonth()]:''};
+const money=n=>Number(n||0).toLocaleString('en-IN');
+const first=n=>String(n).trim().split(/\s+/)[0];
+const initials=n=>String(n).trim().split(/\s+/).slice(0,2).map(w=>w[0]||'').join('').toUpperCase();
+const fmtPhone=p=>{p=String(p);return p.length>10?'+'+p.slice(0,p.length-10)+' '+p.slice(-10,-5)+' '+p.slice(-5):p};
+function addMonths(s,n){const d=pd(s);const r=new Date(d.getFullYear(),d.getMonth()+Number(n||1),d.getDate());if(r.getDate()!==d.getDate()){r.setDate(0);return ymd(r)}r.setDate(r.getDate()-1);return ymd(r)}
+function addDays(s,n){const d=pd(s);d.setDate(d.getDate()+n);return ymd(d)}
+
+/* ---------- data layer: the Worker's /api, or a local demo at /app?demo ---------- */
+const KEY='gymcrm-demo-v1';
+const Demo={
+  db:null,
+  load(){
+    if(this.db)return this.db;
+    try{this.db=JSON.parse(localStorage.getItem(KEY)||'null')}catch(e){}
+    if(!this.db)this.db=this.seed();
+    return this.db;
+  },
+  save(){try{localStorage.setItem(KEY,JSON.stringify(this.db))}catch(e){}},
+  seed(){
+    const t=ymd(new Date());
+    const plans=[{name:'Monthly',months:1,price:1000},{name:'Quarterly',months:3,price:2700},{name:'Half-yearly',months:6,price:5000},{name:'Yearly',months:12,price:9000}];
+    const P=Object.fromEntries(plans.map(p=>[p.name,p]));
+    const rows=[['Aarav Sharma','Monthly',2,'Paid'],['Priya Nair','Quarterly',1,'Pending'],['Rohan Mehta','Monthly',3,'Paid'],['Sneha Kulkarni','Monthly',0,'Paid'],
+      ['Vikram Singh','Yearly',210,'Paid'],['Ananya Iyer','Half-yearly',95,'Paid'],['Karan Patel','Monthly',-2,'Paid'],['Meera Joshi','Quarterly',-5,'Pending'],
+      ['Arjun Reddy','Monthly',18,'Pending'],['Ishita Das','Quarterly',44,'Paid'],['Rahul Verma','Monthly',-21,'Paid'],['Neha Gupta','Monthly',26,'Paid'],
+      ['Siddharth Rao','Half-yearly',120,'Pending'],['Kavya Menon','Monthly',9,'Paid']];
+    const clients=rows.map((r,i)=>{const p=P[r[1]];const exp=addDays(t,r[2]);
+      const dS=pd(exp);const s=new Date(dS.getFullYear(),dS.getMonth()-p.months,dS.getDate()+1);
+      return{id:'M'+(1001+i),name:r[0],phone:'9155500'+String(10000+i*37),plan:p.name,months:p.months,amount:p.price,start:ymd(s),expiry:exp,
+        payment:r[3],paidOn:r[3]==='Paid'?ymd(s):'',notes:'',created:ymd(s),reminded:''}});
+    return{settings:{gym:'Iron Pulse Fitness',owner:'Owner',ownerPhone:'915550000000',cc:'91',cur:'₹',remindDays:3,reportHour:7,hasEmail:false,live:false},plans,clients};
+  },
+  out(){const d=this.load();return JSON.parse(JSON.stringify({...d,today:ymd(new Date())}))},
+  find(id){const c=this.load().clients.find(c=>c.id===id);if(!c)throw new Error('Client not found');return c},
+  plan(n){const ps=this.load().plans;return ps.find(p=>p.name===n)||ps[0]},
+  getData(){return this.out()},
+  saveClient(f){
+    const d=this.load();const name=String(f.name||'').trim();let ph=String(f.phone||'').replace(/\D/g,'').replace(/^0+/,'');
+    if(!name)throw new Error('Please enter the client name.');
+    if(ph.length===10)ph=d.settings.cc+ph;if(ph.length<10)throw new Error('Please enter a valid phone number.');
+    const p=this.plan(f.plan);const start=f.start||ymd(new Date());const amount=f.amount===''||f.amount==null?p.price:Number(f.amount)||0;const paid=f.payment==='Paid';
+    if(f.id){const c=this.find(f.id);Object.assign(c,{name,phone:ph,plan:p.name,months:p.months,amount,start,expiry:addMonths(start,p.months),payment:paid?'Paid':'Pending',paidOn:paid?(c.paidOn||ymd(new Date())):'',notes:f.notes||''})}
+    else d.clients.push({id:f.newId||'M'+Date.now().toString().slice(-6),name,phone:ph,plan:p.name,months:p.months,amount,start,expiry:addMonths(start,p.months),payment:paid?'Paid':'Pending',paidOn:paid?ymd(new Date()):'',notes:f.notes||'',created:ymd(new Date()),reminded:''});
+    this.save();return this.out();
+  },
+  markPaid(id){const c=this.find(id);c.payment='Paid';c.paidOn=ymd(new Date());this.save();return this.out()},
+  renewClient(id,plan,start,pay){const c=this.find(id);const p=this.plan(plan||c.plan);const t=ymd(new Date());const nx=addDays(c.expiry,1);const s=start||(nx>t?nx:t);
+    Object.assign(c,{plan:p.name,months:p.months,amount:p.price,start:s,expiry:addMonths(s,p.months),payment:pay==='Paid'?'Paid':'Pending',paidOn:pay==='Paid'?t:'',notes:(c.notes?c.notes+' | ':'')+'Renewed '+t+' ('+p.name+')'});this.save();return this.out()},
+  deleteClient(id){const d=this.load();d.clients=d.clients.filter(c=>c.id!==id);this.save();return this.out()},
+  markReminded(id){this.find(id).reminded=ymd(new Date());this.save();return this.out()},
+  sendReportNow(){return 'In your live app this emails the report to you.'}
+};
+const MODE=new URLSearchParams(location.search).has('demo')||location.protocol==='file:'?'demo':'api';
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+const newKey=()=>crypto.randomUUID?crypto.randomUUID():Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
+/* A save carries its own ID, so trying again after a lost signal can never save it twice. */
+function api(path,body,once){
+  const go=()=>fetch(path,body===undefined?{}:{method:'POST',headers:{'content-type':'application/json',...(once?{'idempotency-key':once}:{})},body:JSON.stringify(body)});
+  return go().catch(e=>{if(body!==undefined&&!once)throw e;return wait(1200).then(go)})
+    .catch(()=>{throw new Error('You are offline. Check your internet and try again.')})
+    .then(r=>r.json().catch(()=>({}))).then(j=>{if(j.ok)return j.data;const e=new Error(j.error||'Something went wrong. Please try again.');e.code=j.code;throw e});
+}
+/* Problems with a one-tap fix open their own screen instead of a message. */
+const GATES=['signed_out','plan_needed','reconnect','sheet_missing','setup'];
+const READS=['getData','sendReportNow'];
+function call(fn,...a){
+  if(MODE==='api')return api('/api',{action:fn,args:a},READS.includes(fn)?'':newKey()).catch(e=>{if(GATES.includes(e.code))gate(e.code);throw e});
+  return new Promise((res,rej)=>{try{res(Demo[fn](...a))}catch(e){rej(e)}})}
+
+/* ---------- state ---------- */
+let S={settings:{},plans:[],clients:[],today:ymd(new Date())};
+let filter='all',query='',editId='',form=null;
+let ME=null,gated=''; // signed-in owner, and the setup/plan screen that is blocking the app
+const G=()=>S.settings.gym||'our gym';
+const cur=()=>S.settings.cur||'₹';
+const rd=()=>Number(S.settings.remindDays)||3;
+const tdy=()=>S.today||ymd(new Date());
+function info(c){const d=Math.round((pd(c.expiry)-pd(tdy()))/864e5);return{...c,days:d,st:d<0?'expired':d<=rd()?'soon':'active'}}
+const all=()=>S.clients.map(info);
+/* Ending soon and not reminded since the reminder days began. */
+const toRemind=()=>all().filter(c=>c.st==='soon'&&!(c.reminded&&c.reminded>=addDays(c.expiry,-rd()))).sort((a,b)=>a.days-b.days);
+const when=d=>d===0?'today':d===1?'tomorrow':'in '+d+' days';
+function left(c){const d=c.days;return d<0?(d===-1?'Ended yesterday':'Ended '+(-d)+' days ago'):d===0?'Ends today':d===1?'Ends tomorrow':d+' days left'}
+const stPill=c=>'<span class="pill p-'+c.st+'">'+esc(c.st==='active'?left(c):c.st==='soon'?left(c):'Expired')+'</span>';
+const payPill=c=>c.payment==='Paid'?'<span class="pill p-paid">Paid</span>':'<span class="pill p-pend">Unpaid</span>';
+
+/* ---------- WhatsApp messages ---------- */
+const MSG={
+  soon:c=>`Hi ${first(c.name)},\n\nThis is a friendly reminder from *${G()}*. Your *${c.plan}* membership ends *${when(c.days)}* (${nice(c.expiry)}).\n\nRenew before it ends to keep your training going without a break. Just reply to this message or visit the front desk.\n\nSee you at the gym! 💪`,
+  expired:c=>`Hi ${first(c.name)},\n\nYour *${c.plan}* membership at *${G()}* ended on *${nice(c.expiry)}*.\n\nWe miss you at the gym! Reply to this message to renew today and get back on track. 💪`,
+  pay:c=>`Hi ${first(c.name)},\n\nA payment of *${cur()}${money(c.amount)}* for your *${c.plan}* membership at *${G()}* is pending.\n\nPlease clear it at the front desk or reply here for payment details. Thank you!`,
+  welcome:c=>`Welcome to *${G()}*, ${first(c.name)}! 🎉\n\nYour *${c.plan}* membership is active from *${nice(c.start)}* to *${nice(c.expiry)}*.\nPayment: ${c.payment==='Paid'?'received ('+cur()+money(c.amount)+')':'pending ('+cur()+money(c.amount)+')'}\n\nWe'll remind you here before your plan ends. Let's get started! 💪`
+};
+const waUrl=(p,t)=>'https://wa.me/'+String(p).replace(/\D/g,'')+'?text='+encodeURIComponent(t);
+const kindOf=c=>c.st==='expired'?'expired':c.st==='soon'?'soon':c.payment!=='Paid'?'pay':'soon';
+function waBtn(c,kind,label,sm=true){
+  const sent=c.reminded===tdy()&&kind!=='welcome';
+  return '<a class="btn wa'+(sm?' sm':'')+(sent?' done':'')+'" target="_blank" rel="noopener" href="'+esc(waUrl(c.phone,MSG[kind](c)))+'"'+(kind==='welcome'?'':' data-remind="'+esc(c.id)+'"')+'>'+WA_ICON+esc(sent?'Sent today':label)+'</a>';
+}
+
+/* ---------- report ---------- */
+function stats(){
+  const cs=all();
+  const active=cs.filter(c=>c.days>=0),soon=cs.filter(c=>c.st==='soon').sort((a,b)=>a.days-b.days),
+    expired=cs.filter(c=>c.st==='expired').sort((a,b)=>b.days-a.days),pending=cs.filter(c=>c.payment!=='Paid');
+  const due=pending.reduce((a,c)=>a+c.amount,0);
+  const m=tdy().slice(0,7);const collected=cs.filter(c=>c.payment==='Paid'&&String(c.paidOn).slice(0,7)===m).reduce((a,c)=>a+c.amount,0);
+  const joined=cs.filter(c=>String(c.created).slice(0,7)===m).length;
+  return{cs,active,soon,expired,pending,due,collected,joined};
+}
+function reportText(){
+  const s=stats();const L=['*'+G()+' · Daily report*',nice(tdy()),'','Active members: '+s.active.length,'Ending in '+rd()+' days: '+s.soon.length,'Expired: '+s.expired.length,'Payment pending: '+s.pending.length+' ('+cur()+money(s.due)+')'];
+  if(s.soon.length){L.push('','*Send renew reminders to:*');s.soon.forEach(c=>L.push('• '+c.name+' ('+c.plan+') ends '+when(c.days)+' · '+fmtPhone(c.phone)))}
+  if(s.pending.length){L.push('','*Collect payment from:*');s.pending.slice(0,15).forEach(c=>L.push('• '+c.name+' · '+cur()+money(c.amount)+' · '+fmtPhone(c.phone)))}
+  return L.join('\n');
+}
+
+/* ---------- views ---------- */
+/* Long lists show 30 at a time, so a gym with thousands of members stays quick. */
+const PAGE=30,shown={};
+function paged(key,items,draw){
+  const n=shown[key]||PAGE;
+  return items.slice(0,n).map(draw).join('')+(items.length>n?'<button class="btn block more" data-more="'+key+'">Show more ('+(items.length-n)+')</button>':'');
+}
+function row(c,right){return '<button class="row" data-open="'+esc(c.id)+'"><span class="av '+c.st+'">'+esc(initials(c.name))+'</span><span class="who"><b>'+esc(c.name)+'</b><span>'+esc(c.plan)+' · till '+esc(short(c.expiry))+'</span></span>'+(right||'<span class="tags">'+stPill(c)+payPill(c)+'</span>')+'</button>'}
+function remRow(c,kind,label){return '<div class="row"><span class="av '+c.st+'">'+esc(initials(c.name))+'</span><button class="who" style="background:none;border:0;padding:0;text-align:left" data-open="'+esc(c.id)+'"><b>'+esc(c.name)+'</b><span>'+esc(kind==='pay'?cur()+money(c.amount)+' · '+c.plan:left(c)+' · '+short(c.expiry))+'</span></button>'+waBtn(c,kind,label)+'</div>'}
+
+const V={};
+V.home=()=>{
+  const s=stats();const d=pd(tdy());
+  return `<section class="hero">
+    <div class="lbl">Active members today</div>
+    <div class="big">${s.active.length}</div>
+    <div class="lbl">${esc(DAY[d.getDay()])}, ${esc(nice(tdy()))} · ${s.cs.length} members in your sheet</div>
+    <div class="hstats">
+      <a class="hstat" href="#reminders" style="text-decoration:none"><b>${s.soon.length}</b><span>Ending in ${rd()} days</span></a>
+      <a class="hstat" href="#reminders" style="text-decoration:none"><b>${s.expired.length}</b><span>Expired</span></a>
+      <a class="hstat" href="#reminders" style="text-decoration:none"><b>${s.pending.length}</b><span>Unpaid</span></a>
+    </div>
+    <div class="flow"><i>Form</i><s>→</s><i>Google Sheet</i><s>→</s><i>WhatsApp reminder</i><s>→</s><i>Morning report</i></div>
+  </section>
+  <div class="grid two">
+    <section class="card"><h2>Renew reminders <small>${s.soon.length} due</small></h2>
+      <p class="sub">Members whose plan ends in the next ${rd()} days. Tap WhatsApp to send a ready message.</p>
+      <div class="list">${s.soon.map(c=>remRow(c,'soon','Remind')).join('')||'<p class="empty">Nobody ends in the next '+rd()+' days.</p>'}</div>
+    </section>
+    <section class="card"><h2>Today's report <small>for the owner</small></h2>
+      <div class="kpis" style="margin-top:0">
+        <div class="kpi"><b>${cur()}${money(s.due)}</b><span>Payment pending</span></div>
+        <div class="kpi"><b>${cur()}${money(s.collected)}</b><span>Collected this month</span></div>
+      </div>
+      <div class="actions" style="margin-top:12px">
+        ${S.settings.ownerPhone?'<a class="btn wa" target="_blank" rel="noopener" href="'+esc(waUrl(S.settings.ownerPhone,reportText()))+'">'+WA_ICON+'Send to my WhatsApp</a>':''}
+        <a class="btn" href="#report">Full report</a>
+      </div>
+    </section>
+  </div>
+  <section class="card" style="margin-top:16px"><h2>Recently added <small><a href="#members">See all</a></small></h2>
+    <div class="mgrid">${s.cs.slice().sort((a,b)=>String(b.created).localeCompare(String(a.created))).slice(0,4).map(c=>row(c)).join('')||'<p class="empty">No members yet. Tap + to add your first one.</p>'}</div>
+  </section>`;
+};
+V.members=()=>{
+  const cs=all();const n={all:cs.length,active:cs.filter(c=>c.st==='active').length,soon:cs.filter(c=>c.st==='soon').length,expired:cs.filter(c=>c.st==='expired').length,unpaid:cs.filter(c=>c.payment!=='Paid').length};
+  const F=[['all','All'],['active','Active'],['soon','Ending soon'],['expired','Expired'],['unpaid','Unpaid']];
+  return `<h1>Members</h1>
+  <div class="search" style="margin-top:14px"><input id="q" type="search" placeholder="Search name or phone" value="${esc(query)}" autocomplete="off" aria-label="Search members"></div>
+  <div class="chips">${F.map(f=>'<button class="chip" data-f="'+f[0]+'" aria-pressed="'+(filter===f[0])+'">'+f[1]+'<em>'+n[f[0]]+'</em></button>').join('')}</div>
+  <div class="mgrid" id="mlist">${memberList()}</div>`;
+};
+function memberList(){
+  const q=query.trim().toLowerCase();const qd=q.replace(/\D/g,'');
+  const cs=all().filter(c=>filter==='all'||(filter==='unpaid'?c.payment!=='Paid':c.st===filter))
+    .filter(c=>!q||c.name.toLowerCase().includes(q)||(qd&&c.phone.includes(qd)))
+    .sort((a,b)=>a.days-b.days);
+  const live=cs.filter(c=>c.days>=0),dead=cs.filter(c=>c.days<0).sort((a,b)=>b.days-a.days);
+  return paged('members',live.concat(dead),c=>row(c))||'<p class="empty">No members match.</p>';
+}
+V.add=()=>{
+  const c=editId?S.clients.find(x=>x.id===editId):null;
+  const p0=c?c.plan:(S.plans[0]||{}).name;
+  form=form||{plan:p0,start:c?c.start:tdy(),payment:c?c.payment:'Paid'};
+  const d=form.draft; // what was typed, if the save did not go through
+  const plan=S.plans.find(p=>p.name===form.plan)||S.plans[0]||{months:1,price:0};
+  const ph=d?d.phone:c?String(c.phone).slice(-10):'';
+  return `<h1>${c?'Edit member':'New member'}</h1>
+  <p class="sub" style="margin:8px 0 18px">${c?'Changes are saved to the same row in your sheet.':'Saved straight to your Google Sheet and shown on the dashboard.'}</p>
+  <form id="f" novalidate>
+    <div class="two-col">
+      <label for="f-name">Full name<input class="in" id="f-name" name="name" required autocomplete="off" placeholder="e.g. Rahul Verma" value="${esc(d?d.name:c?c.name:'')}"></label>
+      <label for="f-phone">WhatsApp number<span class="ph"><input class="in cc" value="+${esc(S.settings.cc||'91')}" readonly tabindex="-1" aria-label="Country code"><input class="in" id="f-phone" name="phone" type="tel" inputmode="numeric" maxlength="14" required placeholder="10-digit mobile" value="${esc(ph)}"></span></label>
+    </div>
+    <div><div style="font-weight:600;font-size:14px;margin-bottom:6px">Plan</div>
+      <div class="plans">${S.plans.map(p=>'<button type="button" class="plan" data-plan="'+esc(p.name)+'" aria-pressed="'+(p.name===form.plan)+'"><b>'+esc(p.name)+'</b><span>'+cur()+money(p.price)+' · '+p.months+(p.months>1?' months':' month')+'</span></button>').join('')}</div></div>
+    <div class="two-col">
+      <label for="f-start">Starting date<input class="in" id="f-start" name="start" type="date" required value="${esc(form.start)}"></label>
+      <label for="f-amount">Amount (${esc(cur())})<input class="in" id="f-amount" name="amount" type="number" inputmode="numeric" min="0" value="${esc(d?d.amount:c&&c.plan===form.plan?c.amount:plan.price)}"></label>
+    </div>
+    <div><div style="font-weight:600;font-size:14px;margin-bottom:6px">Payment</div>
+      <div class="seg"><button type="button" class="paid" data-pay="Paid" aria-pressed="${form.payment==='Paid'}">Paid</button><button type="button" class="pend" data-pay="Pending" aria-pressed="${form.payment!=='Paid'}">Not paid yet</button></div></div>
+    <label for="f-notes">Notes (optional)<textarea class="in" id="f-notes" name="notes" placeholder="Goal, trainer, timing…">${esc(d?d.notes:c?c.notes:'')}</textarea></label>
+    <div class="summary" id="sum"></div>
+    <p class="err" id="ferr" hidden></p>
+    <button class="btn hot block" id="save" type="submit" style="min-height:54px;font-size:17px">${c?'Save changes':'Add member'}</button>
+    ${c?'<button class="btn block" type="button" id="cancel">Cancel</button>':''}
+  </form>`;
+};
+function updSum(){const el=$('#sum');if(!el)return;const p=S.plans.find(p=>p.name===form.plan)||S.plans[0];const st=$('#f-start').value||tdy();
+  el.innerHTML='<div><span>Valid till</span><b>'+esc(nice(addMonths(st,p.months)))+'</b></div><div style="text-align:right"><span>'+esc(p.name)+' · '+esc(form.payment==='Paid'?'Paid':'Not paid')+'</span><b>'+esc(cur()+money($('#f-amount').value||0))+'</b></div>'}
+V.reminders=()=>{
+  const s=stats();const recent=s.expired.filter(c=>c.days>=-30);
+  return `<h1>Reminders</h1><p class="sub" style="margin:8px 0 16px">Each button opens WhatsApp with a clear message already typed. You just press send.</p>
+  ${toRemind().length>1?'<button class="btn wa block" data-act="queue" style="margin-bottom:12px;min-height:54px">'+WA_ICON+'Remind all '+toRemind().length+', one after another</button>':''}
+  ${alertCard()}
+  <div class="grid" style="margin-top:0">
+  <section class="card"><h2>Ending in ${rd()} days <small>${s.soon.length}</small></h2><div class="list">${s.soon.map(c=>remRow(c,'soon','Remind')).join('')||'<p class="empty">All clear. No plans end soon.</p>'}</div></section>
+  <section class="card"><h2>Payment pending <small>${cur()}${money(s.due)}</small></h2><div class="list">${paged('pending',s.pending,c=>remRow(c,'pay','Ask'))||'<p class="empty">Everyone has paid.</p>'}</div></section>
+  <section class="card"><h2>Expired, last 30 days <small>${recent.length}</small></h2><div class="list">${paged('expired',recent,c=>remRow(c,'expired','Win back'))||'<p class="empty">No recent expiries.</p>'}</div></section>
+  </div>`;
+};
+V.report=()=>{
+  const s=stats();const tot=Math.max(1,s.cs.length);const B=[['Active',s.active.length,'var(--blue)'],['Ending soon',s.soon.length,'var(--hot)'],['Expired',s.expired.length,'var(--red)'],['Unpaid',s.pending.length,'var(--amber)']];
+  const hr=Number(S.settings.reportHour)||7;
+  return `<h1>Daily report</h1><p class="sub" style="margin:8px 0 16px">${esc(nice(tdy()))} · ${ME&&ME.email_reports?'emailed to you every morning at '+(hr%12||12)+':00 '+(hr>=12?'PM':'AM'):'send it to your WhatsApp in one tap'}</p>
+  <div class="grid two" style="margin-top:0">
+    <section class="card"><h2>Members <small>${s.cs.length} total</small></h2>
+      <div class="bars">${B.map(b=>'<div class="bar"><span>'+b[0]+'</span><div><i style="width:'+(b[1]/tot*100).toFixed(1)+'%;background:'+b[2]+'"></i></div><b>'+b[1]+'</b></div>').join('')}</div>
+      <div class="kpis"><div class="kpi"><b>${cur()}${money(s.due)}</b><span>Payment pending</span></div><div class="kpi"><b>${cur()}${money(s.collected)}</b><span>Collected this month</span></div>
+      <div class="kpi"><b>${s.joined}</b><span>New this month</span></div><div class="kpi"><b>${s.soon.length}</b><span>Reminders due</span></div></div>
+    </section>
+    <section class="card"><h2>Message to owner</h2>
+      <pre class="rep" id="rep">${esc(reportText())}</pre>
+      <div class="actions">
+        ${S.settings.ownerPhone?'<a class="btn wa" target="_blank" rel="noopener" href="'+esc(waUrl(S.settings.ownerPhone,reportText()))+'">'+WA_ICON+'Send to my WhatsApp</a>':'<span class="sub">Add your WhatsApp number in the Settings tab of the sheet.</span>'}
+        <button class="btn" id="copy" type="button">Copy</button>
+        ${ME&&ME.email_reports?'<button class="btn" id="mail" type="button">Email me now</button>':''}
+      </div>
+    </section>
+  </div>`;
+};
+
+/* ---------- member sheet ---------- */
+function openSheet(html){const s=$('#sheet');s.innerHTML='<div class="grab"></div>'+html;s.classList.toggle('slide',!$('#scrim').classList.contains('on'));$('#scrim').classList.add('on');$('#sheet').focus?.()}
+function closeSheet(){$('#scrim').classList.remove('on')}
+function member(id){
+  const c=info(S.clients.find(x=>x.id===id)||{});if(!c.id)return;
+  const k=kindOf(c);
+  openSheet(`<div style="display:flex;gap:12px;align-items:center"><span class="av ${c.st}" style="width:52px;height:52px;font-size:18px">${esc(initials(c.name))}</span>
+    <div class="who"><h2 style="font-size:24px">${esc(c.name)}</h2><span>${esc(fmtPhone(c.phone))}</span></div></div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:12px">${stPill(c)}${payPill(c)}</div>
+    <dl class="dl"><dt>Plan</dt><dd>${esc(c.plan)}</dd><dt>Started</dt><dd>${esc(nice(c.start))}</dd><dt>Valid till</dt><dd>${esc(nice(c.expiry))}</dd>
+    <dt>Amount</dt><dd>${esc(cur()+money(c.amount))}</dd>${c.paidOn?'<dt>Paid on</dt><dd>'+esc(nice(c.paidOn))+'</dd>':''}${c.reminded?'<dt>Last reminder</dt><dd>'+esc(nice(c.reminded))+'</dd>':''}${c.notes?'<dt>Notes</dt><dd>'+esc(c.notes)+'</dd>':''}</dl>
+    <div class="sact">
+      <div class="full">${waBtn(c,k,k==='expired'?'Send win-back message':k==='pay'?'Send payment reminder':'Send renewal reminder',false).replace('class="btn wa','class="btn wa block')}</div>
+      ${c.payment!=='Paid'?'<button class="btn ink" data-act="paid" data-id="'+esc(c.id)+'">Mark as paid</button>':''}
+      <button class="btn hot${c.payment!=='Paid'?'':' full'}" data-act="renew" data-id="${esc(c.id)}">Renew plan</button>
+      ${waBtn(c,'welcome','Welcome msg').replace('btn wa sm','btn sm')}
+      <button class="btn sm" data-act="edit" data-id="${esc(c.id)}">Edit</button>
+      <button class="btn sm full" data-act="del" data-id="${esc(c.id)}" style="color:var(--red)">Delete member</button>
+    </div>`);
+}
+function renew(id){
+  const c=info(S.clients.find(x=>x.id===id));let plan=c.plan,pay='Paid';const nx=addDays(c.expiry,1);const st=nx>tdy()?nx:tdy();
+  const draw=()=>{const p=S.plans.find(x=>x.name===plan)||S.plans[0];const s=$('#r-start')?.value||st;
+    openSheet(`<h2>Renew ${esc(first(c.name))}'s plan</h2><p class="sub" style="margin-top:6px">Current plan ends ${esc(nice(c.expiry))}.</p>
+    <div class="plans" style="margin:12px 0">${S.plans.map(p=>'<button type="button" class="plan" data-rplan="'+esc(p.name)+'" aria-pressed="'+(p.name===plan)+'"><b>'+esc(p.name)+'</b><span>'+cur()+money(p.price)+'</span></button>').join('')}</div>
+    <label for="r-start">New period starts<input class="in" id="r-start" type="date" value="${esc(s)}"></label>
+    <div class="seg" style="margin:12px 0"><button type="button" class="paid" data-rpay="Paid" aria-pressed="${pay==='Paid'}">Paid</button><button type="button" class="pend" data-rpay="Pending" aria-pressed="${pay!=='Paid'}">Not paid yet</button></div>
+    <div class="summary"><div><span>New valid till</span><b>${esc(nice(addMonths(s,p.months)))}</b></div><div style="text-align:right"><span>${esc(p.name)}</span><b>${esc(cur()+money(p.price))}</b></div></div>
+    <div class="sact" style="margin-top:12px"><button class="btn" data-act="close">Cancel</button><button class="btn hot" id="r-go">Renew</button></div>`);
+    $('#r-start').onchange=draw;
+    document.querySelectorAll('[data-rplan]').forEach(b=>b.onclick=()=>{plan=b.dataset.rplan;draw()});
+    document.querySelectorAll('[data-rpay]').forEach(b=>b.onclick=()=>{pay=b.dataset.rpay;draw()});
+    $('#r-go').onclick=()=>{tryRun('renewClient',[id,plan,$('#r-start').value,pay],'Plan renewed');member(id)};
+  };
+  draw();
+}
+
+/* ---------- render & events ---------- */
+function toast(t){const el=$('#toast');el.textContent=t;el.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>el.classList.remove('on'),2600)}
+function view(){const v=(location.hash||'#home').slice(1);return V[v]?v:'home'}
+function render(){
+  if(gated||!ready)return;
+  const v=view();
+  chrome(v);
+  if(v!=='add'){editId='';form=null}
+  $('#view').innerHTML=V[v]();
+  if(v==='add')bindForm();
+}
+/* Header, tab bar and badge. */
+function chrome(v){
+  $('#gym').textContent=G();
+  $('#today').textContent=short(tdy());
+  $('#demo').hidden=!!S.settings.live;
+  accountBar();
+  document.querySelectorAll('nav a').forEach(a=>{if(a.dataset.v===v)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
+  const due=toRemind().length;const b=$('#badge');b.hidden=!due;b.textContent=due;
+}
+/* New data arrived while the owner may be typing: never redraw a form, and keep the search box as it is. */
+function refresh(){
+  if(gated||!ready)return;
+  const v=view();
+  if(v==='add'){chrome(v);return}
+  const q=$('#q');
+  if(q&&document.activeElement===q){chrome(v);$('#mlist').innerHTML=memberList();return}
+  render();
+}
+
+/* ---------- saving: shown at once, saved to the sheet behind it ---------- */
+let ready=false,saved=S,waiting=0,line=Promise.resolve();
+/* Works out the result here with the same rules as the demo. The sheet's own answer replaces it a moment later. */
+function guess(fn,args){
+  const g=Object.assign(Object.create(Demo),{db:JSON.parse(JSON.stringify(S)),save(){}});
+  g[fn](...args);g.db.today=S.today;return g.db;
+}
+function run(fn,args,msg){
+  try{S=guess(fn,args)}catch(e){toast(e.message);return Promise.reject(e)}
+  refresh();if(msg)toast(msg);
+  waiting++;
+  const job=line.then(()=>call(fn,...args)).then(d=>{waiting--;take(d)},e=>{
+    waiting--;
+    if(!waiting){S=saved;refresh();if(!gated)load().catch(()=>{})}
+    throw e;
+  });
+  line=job.catch(()=>{});
+  return job;
+}
+const tryRun=(...a)=>run(...a).catch(e=>toast('Not saved. '+((e&&e.message)||'Please try again.')));
+/* The sheet's answer. While other saves are still on their way, keep showing them. */
+function take(d){saved=d;if(!waiting){S=d;refresh()}remember()}
+const load=()=>call('getData').then(take);
+window.addEventListener('beforeunload',e=>{if(waiting)e.preventDefault()});
+
+/* The last view is kept on this device so the app opens at once. Signing out removes it. */
+const LAST='gymos-last-v1';
+function remember(){if(MODE==='api'&&ME)try{localStorage.setItem(LAST,JSON.stringify({ME,data:saved}))}catch(e){}}
+function forget(){try{localStorage.removeItem(LAST)}catch(e){}}
+function recall(){try{return JSON.parse(localStorage.getItem(LAST)||'null')}catch(e){return null}}
+const indiaToday=()=>new Date(Date.now()+5.5*36e5).toISOString().slice(0,10);
+function bindForm(){
+  const f=$('#f');updSum();
+  f.addEventListener('input',updSum);
+  f.querySelectorAll('[data-plan]').forEach(b=>b.onclick=()=>{form.plan=b.dataset.plan;const p=S.plans.find(x=>x.name===form.plan);
+    f.querySelectorAll('[data-plan]').forEach(x=>x.setAttribute('aria-pressed',x===b));$('#f-amount').value=p.price;updSum()});
+  f.querySelectorAll('[data-pay]').forEach(b=>b.onclick=()=>{form.payment=b.dataset.pay;f.querySelectorAll('[data-pay]').forEach(x=>x.setAttribute('aria-pressed',x===b));updSum()});
+  $('#cancel')&&($('#cancel').onclick=()=>{const id=editId;location.hash='#members';setTimeout(()=>member(id),50)});
+  f.onsubmit=e=>{e.preventDefault();const err=$('#ferr');err.hidden=true;
+    const data={id:editId,name:$('#f-name').value.trim(),phone:$('#f-phone').value,plan:form.plan,start:$('#f-start').value,amount:$('#f-amount').value,payment:form.payment,notes:$('#f-notes').value};
+    if(!data.name){err.textContent='Please enter the client name.';err.hidden=false;$('#f-name').focus();return}
+    if(String(data.phone).replace(/\D/g,'').length<10){err.textContent='Please enter a 10-digit WhatsApp number.';err.hidden=false;$('#f-phone').focus();return}
+    if(!data.start){err.textContent='Please pick a starting date.';err.hidden=false;return}
+    const wasEdit=!!editId;
+    if(!wasEdit)data.newId=form.draft?form.draft.newId:'M'+tdy().slice(2).replace(/-/g,'')+'-'+String(100000+crypto.getRandomValues(new Uint32Array(1))[0]%900000);
+    const job=run('saveClient',[data],wasEdit?'Changes saved':'');
+    const back=e=>{ // open the form again with everything that was typed
+      if(gated)return;
+      closeSheet();editId=data.id;form={plan:data.plan,start:data.start,payment:data.payment,draft:data};
+      if(view()==='add')render();else location.hash='#add';
+      setTimeout(()=>{const x=$('#ferr');if(x){x.textContent='Not saved. '+((e&&e.message)||'Please try again.');x.hidden=false}},80)};
+    if(wasEdit){location.hash='#members';setTimeout(()=>member(data.id),60);job.catch(back);return}
+    const c=info(S.clients.find(x=>x.id===data.newId));
+    location.hash='#home';
+    openSheet(`<h2>${esc(first(c.name))} is in!</h2><p class="sub" style="margin-top:8px"><span id="saving">Saving to your sheet…</span> ${esc(c.plan)} plan, valid till ${esc(nice(c.expiry))}.</p>
+      <div class="sact"><div class="full">${waBtn(c,'welcome','Send welcome on WhatsApp',false).replace('class="btn wa','class="btn wa block')}</div>
+      <a class="btn" href="#add" data-act="close">Add another</a><button class="btn" data-act="close">Done</button></div>`);
+    job.then(()=>{const x=$('#saving');if(x)x.textContent='Saved to your sheet.'},back);
+  };
+}
+
+document.addEventListener('click',e=>{
+  const t=e.target.closest('[data-open],[data-act],[data-f],[data-remind],[data-more],#copy,#mail');if(!t)return;
+  if(t.dataset.remind){const id=t.dataset.remind;const inQueue=!!t.closest('.queue');
+    setTimeout(()=>{run('markReminded',[id]).catch(()=>{});if(inQueue)queueNext();else if($('#scrim').classList.contains('on')&&$('#sheet').querySelector('[data-act]'))member(id)},400);return}
+  if(t.dataset.more){const k=t.dataset.more;shown[k]=(shown[k]||PAGE)+PAGE;if(k==='members')$('#mlist').innerHTML=memberList();else{const y=scrollY;render();scrollTo(0,y)}return}
+  if(t.dataset.open){member(t.dataset.open);return}
+  if(t.dataset.f){filter=t.dataset.f;shown.members=PAGE;document.querySelectorAll('[data-f]').forEach(c=>c.setAttribute('aria-pressed',c===t));$('#mlist').innerHTML=memberList();return}
+  if(t.id==='copy'){navigator.clipboard?.writeText(reportText()).then(()=>toast('Report copied'),()=>toast('Select the text to copy'));return}
+  if(t.id==='mail'){t.disabled=true;call('sendReportNow').then(m=>{toast(String(m));t.disabled=false}).catch(err=>{toast(err.message||'Could not send');t.disabled=false});return}
+  const a=t.dataset.act,id=t.dataset.id;
+  if(a==='close'){closeSheet();return}
+  if(a==='paid'){tryRun('markPaid',[id],'Marked as paid');member(id)}
+  if(a==='queue')startQueue();
+  if(a==='skip')queueNext();
+  if(a==='alerts')toggleAlerts(t);
+  if(a==='renew')renew(id);
+  if(a==='edit'){closeSheet();const c=S.clients.find(x=>x.id===id);editId=id;form={plan:c.plan,start:c.start,payment:c.payment};
+    if(view()==='add')render();else location.hash='#add'}
+  if(a==='del'){if(t.dataset.sure){closeSheet();tryRun('deleteClient',[id],'Member deleted')}else{t.dataset.sure='1';t.textContent='Tap again to delete for good'}}
+});
+document.addEventListener('input',e=>{if(e.target.id==='q'){query=e.target.value;shown.members=PAGE;$('#mlist').innerHTML=memberList()}});
+$('#scrim').addEventListener('click',e=>{if(e.target.id==='scrim')closeSheet()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSheet()});
+const calm=matchMedia('(prefers-reduced-motion:reduce)');
+window.addEventListener('hashchange',()=>{
+  const go=()=>{render();window.scrollTo(0,0)};
+  if(document.startViewTransition&&!calm.matches&&ready&&!gated)document.startViewTransition(go);else go();
+});
+
+/* ---------- reminders one after another ---------- */
+let queue=[],queueAt=0;
+function startQueue(){queue=toRemind().map(c=>c.id);queueAt=-1;queueNext()}
+function queueNext(){
+  let c;do{queueAt++;c=S.clients.find(x=>x.id===queue[queueAt])}while(!c&&queueAt<queue.length);
+  if(!c){closeSheet();toast('All reminders done');return}
+  c=info(c);
+  openSheet(`<div class="queue"><p class="sub" style="margin:0 0 10px">${queueAt+1} of ${queue.length}</p>
+    <h2 style="font-size:26px">${esc(c.name)}</h2><p class="sub" style="margin:6px 0 14px">${esc(c.plan)} · ${esc(left(c))}</p>
+    <pre class="rep" style="background:var(--card)">${esc(MSG.soon(c))}</pre>
+    <div class="sact"><div class="full">${waBtn(c,'soon','Open WhatsApp',false).replace('class="btn wa','class="btn wa block')}</div>
+    <button class="btn" data-act="close">Stop</button><button class="btn" data-act="skip">Skip</button></div>
+    <p class="sub" style="margin:12px 0 0">Press send in WhatsApp, then come back here for the next one.</p></div>`);
+}
+
+/* ---------- morning alert on this phone ---------- */
+let alertsOn=false;
+const canAlert=MODE==='api'&&'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
+const phonePush=()=>navigator.serviceWorker.getRegistration().then(r=>r?r.pushManager.getSubscription():null);
+function alertCard(){
+  if(!canAlert)return '';
+  const hr=Number(S.settings.reportHour)||7,at=(hr%12||12)+(hr>=12?' PM':' AM');
+  return '<div class="card alerts"><div><b>Morning alert</b><span>'+(alertsOn?'This phone gets an alert at '+at+' when plans are about to end.':'Get an alert at '+at+' when plans are about to end.')+'</span></div><button class="btn sm'+(alertsOn?'':' ink')+'" data-act="alerts">'+(alertsOn?'Turn off':'Turn on')+'</button></div>';
+}
+async function toggleAlerts(b){
+  b.disabled=true;
+  try{
+    if(alertsOn){await alertsOff();toast('Morning alert is off')}
+    else{
+      if(await Notification.requestPermission()!=='granted')throw new Error('Allow notifications for this app in your browser settings, then try again.');
+      const reg=await navigator.serviceWorker.ready,old=await reg.pushManager.getSubscription();
+      if(old)await old.unsubscribe();
+      const key=await api('/api/push-key',{});
+      const sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key});
+      await api('/api/push-on',{endpoint:sub.endpoint});
+      alertsOn=true;toast('Morning alert is on');
+    }
+  }catch(e){toast(e.name==='AbortError'?'This browser could not turn on alerts.':e.message)}
+  refresh();
+}
+async function alertsOff(){
+  const sub=await phonePush();
+  if(sub){await api('/api/push-off',{endpoint:sub.endpoint}).catch(()=>{});await sub.unsubscribe()}
+  alertsOn=false;
+}
+if(canAlert)phonePush().then(s=>{if(s){alertsOn=true;if(view()==='reminders')refresh()}}).catch(()=>{});
+
+/* ---------- account, setup and plans ---------- */
+
+const perMonth=p=>p.months>1?cur()+money(Math.round(p.price/p.months))+' a month':'Billed every month';
+const daysText=n=>n+(n===1?' day':' days');
+function accountBar(){
+  if(!ME)return;
+  const m=$('#me'),t=$('#trial');m.hidden=false;m.textContent=initials(ME.name||ME.email);
+  t.hidden=ME.access.status!=='trial';t.textContent=daysText(ME.access.daysLeft)+' left';
+}
+function planList(){return '<div class="price">'+ME.plans.map(p=>'<div class="plan"><span><b>'+esc(p.name)+'</b><span>'+esc(perMonth(p))+'</span></span><span class="amt">₹'+esc(money(p.price))+'</span></div>').join('')+'</div>'}
+const payNote='<p class="note">Online payment is not open yet. Your members are safe in your Google Sheet.</p>';
+function accountSheet(){
+  const a=ME.access;
+  openSheet(`<h2>${esc(ME.gym||'Your gym')}</h2><p class="sub" style="margin-top:6px;overflow-wrap:anywhere">${esc(ME.email)}</p>
+    <dl class="dl"><dt>Plan</dt><dd>${a.status==='trial'?'Free trial':esc((ME.plans.find(p=>p.id===a.plan)||{}).name||'')}</dd><dt>${a.status==='trial'?'Trial ends':'Paid until'}</dt><dd>${esc(nice(ymd(new Date(a.until))))}</dd></dl>
+    <div class="sact"><button class="btn hot full" data-go="plans">See plans</button>
+    <a class="btn full" href="${esc(ME.sheetUrl)}" target="_blank" rel="noopener">Open my Google Sheet</a>
+    <button class="btn sm full" data-go="logout">Sign out</button></div>
+    <p class="sub" style="margin:14px 0 0">Change your gym name, prices, report time and WhatsApp number in the Settings and Plans tabs of your sheet.</p>`);
+}
+function plansSheet(){openSheet('<h2 style="margin-bottom:14px">Plans</h2>'+planList()+(ME.billing?'':payNote)+'<button class="btn block" data-act="close">Close</button>')}
+
+const GATE={
+  setup:()=>`<h1>Set up your gym</h1><p>We'll make a Google Sheet in your own Drive. Your members are saved there and nowhere else.</p>
+    <form id="setup" novalidate>
+      <label for="s-gym">Gym name<input class="in" id="s-gym" autocomplete="organization" maxlength="80" placeholder="e.g. Iron Pulse Fitness" value="${esc(ME.gym)}"></label>
+      <label for="s-wa">Your WhatsApp number<span class="ph"><input class="in cc" value="+91" readonly tabindex="-1" aria-label="Country code"><input class="in" id="s-wa" type="tel" inputmode="numeric" autocomplete="tel-national" maxlength="14" placeholder="10-digit mobile" value="${esc(String(ME.whatsapp||'').slice(-10))}"></span></label>
+      <p class="err" id="gerr" role="alert" hidden></p>
+      <button class="btn hot block" id="s-go" type="submit" style="min-height:54px;font-size:17px">Create my sheet</button>
+    </form>${ME.picker?'<p class="or">Already have a GymOS sheet?</p><button class="btn block" data-go="pick">Use my existing sheet</button>':''}`,
+  reconnect:()=>`<h1>Allow Google Sheets</h1><p>The app needs your permission to save members in your Google Sheet. On the next screen, keep the Google Drive box ticked and tap Continue.</p>
+    <a class="btn hot block" href="/auth/google?reconnect" style="min-height:54px;font-size:17px">Connect Google Sheets</a>`,
+  sheet_missing:()=>`<h1>We can't find your sheet</h1><p>Your Google Sheet or its Clients tab was deleted. If the sheet is in your Google Drive bin, restore it and try again.</p>
+    <p class="err" id="gerr" role="alert" hidden></p>
+    <div class="actions"><button class="btn hot" data-go="retry">Try again</button><a class="btn" href="https://drive.google.com/drive/trash" target="_blank" rel="noopener">Open Drive bin</a><button class="btn" data-go="replace">Start a new sheet</button></div>`,
+  plan_needed:()=>`<h1>${ME.access.status==='plan_ended'?'Your plan has ended':'Your free trial has ended'}</h1><p>Pick a plan to keep adding members and sending reminders. Everything you saved is still in your Google Sheet.</p>
+    ${planList()}${ME.billing?'':payNote}
+    <div class="actions">${ME.sheetUrl?'<a class="btn" href="'+esc(ME.sheetUrl)+'" target="_blank" rel="noopener">Open my Google Sheet</a>':''}<button class="btn" data-go="logout">Sign out</button></div>`,
+  error:m=>`<h1>Could not load your gym</h1><p>${esc(m)}</p><button class="btn hot" data-go="retry">Try again</button>`,
+};
+function gate(name,msg){
+  if(name==='signed_out'){forget();waiting=0;location.replace('/');return}
+  if(name==='plan_needed'&&ME&&ME.access.ok){location.reload();return}
+  gated=name;closeSheet();document.body.classList.add('gated');
+  if(ME)$('#gym').textContent=ME.gym||'GymOS';
+  $('#demo').hidden=true;$('#view').innerHTML='<section class="gate">'+GATE[name](msg)+'</section>';
+  if(name==='setup')$('#setup').onsubmit=e=>{e.preventDefault();createMySheet(false)};
+}
+function gateError(m){const e=$('#gerr');if(e){e.textContent=m;e.hidden=false}else toast(m)}
+function createMySheet(replace){
+  const b=$('#s-go')||document.querySelector('[data-go=replace]');
+  const gym=replace?ME.gym:$('#s-gym').value.trim(),whatsapp=replace?ME.whatsapp:$('#s-wa').value;
+  if(!gym){gateError('Please enter your gym name.');$('#s-gym').focus();return}
+  if(String(whatsapp).replace(/\D/g,'').length<10){gateError('Please enter a 10-digit WhatsApp number.');$('#s-wa')?.focus();return}
+  const label=b.textContent;b.disabled=true;b.textContent='Making your sheet…';
+  api('/api/setup',{gym,whatsapp,replace}).then(start).catch(e=>{
+    if(GATES.includes(e.code)){gate(e.code);return}
+    gateError(e.message);b.disabled=false;b.textContent=label});
+}
+/* Google's own file picker, loaded only when asked for. */
+function pickSheet(){
+  const load=()=>new Promise((res,rej)=>{if(window.gapi){res();return}const s=document.createElement('script');s.src='https://apis.google.com/js/api.js';s.onload=res;s.onerror=()=>rej(new Error('Could not open Google Drive. Try again.'));document.head.append(s)});
+  Promise.all([api('/api/picker-token',{}),load().then(()=>new Promise(r=>gapi.load('picker',r)))]).then(([token])=>{
+    const view=new google.picker.DocsView(google.picker.ViewId.SPREADSHEETS).setMode(google.picker.DocsViewMode.LIST);
+    new google.picker.PickerBuilder().addView(view).setOAuthToken(token).setDeveloperKey(ME.picker.key).setAppId(ME.picker.appId).setOrigin(location.origin)
+      .setCallback(d=>{if(d.action===google.picker.Action.PICKED){toast('Checking your sheet…');api('/api/use-sheet',{id:d.docs[0].id}).then(start).catch(e=>gateError(e.message))}}).build().setVisible(true);
+  }).catch(e=>GATES.includes(e.code)?gate(e.code):gateError(e.message));
+}
+document.addEventListener('click',e=>{
+  const t=e.target.closest('[data-go],#me,#trial');if(!t)return;
+  if(t.id==='me')accountSheet();
+  else if(t.id==='trial'||t.dataset.go==='plans')plansSheet();
+  else if(t.dataset.go==='pick')pickSheet();
+  else if(t.dataset.go==='retry')start()
+  else if(t.dataset.go==='replace'){if(t.dataset.sure)createMySheet(true);else{t.dataset.sure='1';t.textContent='Tap again to start empty'}}
+  else if(t.dataset.go==='logout')(canAlert?alertsOff().catch(()=>{}):Promise.resolve()).then(()=>api('/api/logout',{})).then(()=>{forget();location.replace('/')}).catch(x=>toast(x.message));
+});
+
+/* Grey shapes in the same places as the home screen, shown only when there is nothing saved on this device yet. */
+function skeleton(){
+  const bar=(w,h)=>'<i class="sk" style="width:'+w+';height:'+h+'px"></i>';
+  const line='<div class="row"><i class="sk av"></i><span class="who">'+bar('60%',16)+bar('40%',12)+'</span></div>';
+  $('#view').innerHTML='<div role="status" aria-label="Loading your members"><section class="hero sk-hero"></section><div class="grid two"><section class="card">'+bar('55%',24)+'<div class="list" style="margin-top:16px">'+line.repeat(3)+'</div></section><section class="card">'+bar('45%',24)+'<div class="list" style="margin-top:16px">'+line.repeat(2)+'</div></section></div></div>';
+}
+function show(){ready=true;gated='';document.body.classList.remove('gated')}
+function start(){
+  if(MODE==='demo')return call('getData').then(d=>{show();S=saved=d;render()});
+  const last=recall();
+  if(last&&last.ME&&last.data&&!ready){ME=last.ME;S=saved={...last.data,today:indiaToday()};show();render()}
+  else if(!ready)skeleton();
+  // Both at once; the account answer decides whether the members may be shown.
+  const members=api('/api',{action:'getData',args:[]});members.catch(()=>{});
+  return api('/api/me').then(me=>{
+    ME=me;
+    if(!me.access.ok)return gate('plan_needed');
+    if(!me.googleOk)return gate('reconnect');
+    if(!me.sheetUrl)return gate('setup');
+    return members.then(d=>{const first=!ready||gated;show();take(d);if(first)render()});
+  }).catch(e=>{
+    if(GATES.includes(e.code))gate(e.code);
+    else if(ready&&!gated)toast(e.message+' Showing your last saved view.');
+    else gate('error',e.message)});
+}
+if(MODE==='api'&&'serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}));
+start();

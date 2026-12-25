@@ -1,4 +1,4 @@
-# Gym CRM: everything you need for the Cloudflare app
+# GymOS: everything you need for the Cloudflare app
 
 ## 1. Live backend (Google Apps Script)
 - Web app URL: https://script.google.com/macros/s/AKfycbxEidxPvLvBjPA6jQgpiLnh-7npai1BQI5zoTEaI5Tftu8HDI8e8JPT0w5Q9da8ZP2t/exec

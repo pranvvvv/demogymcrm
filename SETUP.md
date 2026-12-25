@@ -1,9 +1,9 @@
-# Gym CRM: 5-minute setup
+# GymOS: 5-minute setup
 
 Flow: **Add form → Google Sheet → Dashboard → WhatsApp reminder → Morning report**
 
 ## 1. Create the sheet
-1. Open sheets.google.com and create a blank spreadsheet. Name it "Gym CRM".
+1. Open sheets.google.com and create a blank spreadsheet. Name it "GymOS".
 2. Menu **Extensions → Apps Script**.
 
 ## 2. Paste the code

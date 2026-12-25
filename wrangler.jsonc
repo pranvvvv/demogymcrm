@@ -10,9 +10,20 @@
   },
   "durable_objects": { "bindings": [{ "name": "GYM", "class_name": "Gym" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Gym"] }],
+  // Calls a minute: per signed-in owner, and per internet address for sign-in and signed-out calls.
+  "ratelimits": [
+    { "name": "USER_LIMIT", "namespace_id": "5101", "simple": { "limit": 120, "period": 60 } },
+    { "name": "IP_LIMIT", "namespace_id": "5102", "simple": { "limit": 60, "period": 60 } }
+  ],
   "triggers": { "crons": ["*/10 * * * *"] },
   // Pull request previews. They get no secrets, so pages and the demo work but sign-in does not.
-  "previews": { "durable_objects": { "bindings": [{ "name": "GYM", "class_name": "Gym" }] } },
+  "previews": {
+    "durable_objects": { "bindings": [{ "name": "GYM", "class_name": "Gym" }] },
+    "ratelimits": [
+      { "name": "USER_LIMIT", "namespace_id": "5103", "simple": { "limit": 120, "period": 60 } },
+      { "name": "IP_LIMIT", "namespace_id": "5104", "simple": { "limit": 60, "period": 60 } }
+    ]
+  },
   "keep_vars": true,
   "observability": { "enabled": true }
   // Settings and secrets go in the Cloudflare dashboard, never here. The list is in SAAS-SETUP.md.

@@ -10,7 +10,7 @@ Never put secrets in GitHub or in chat.
 3. After step 2 below: Authentication > Sign In / Providers > Google > turn on, paste the Google client ID, save. The secret is not needed there.
 
 ## 2. Google Cloud (free)
-1. console.cloud.google.com > create a project, for example "My Gym CRM".
+1. console.cloud.google.com > create a project, for example "GymOS".
 2. APIs & Services > Library: turn on **Google Sheets API**, **Google Drive API** and **Google Picker API**.
 3. Google Auth Platform > Branding: app name, support email, home page `APP`, privacy `APP/privacy`, terms `APP/terms`.
 4. Data Access > add scopes: `openid`, `userinfo.email`, `userinfo.profile`, `drive.file`. Nothing else.
@@ -29,9 +29,9 @@ Workers & Pages > gymcrm > Settings > Variables and secrets.
 | `GOOGLE_CLIENT_ID` | Text | From step 2 |
 | `GOOGLE_CLIENT_SECRET` | Secret | From step 2 |
 | `GOOGLE_API_KEY`, `GOOGLE_APP_ID` | Text | Optional. The API key, and the Google Cloud project **number** |
-| `APP_URL` | Text | `APP`, used in the morning email |
+| `APP_URL` | Text | `APP`, used by the morning alert, email and WhatsApp test |
 | `RESEND_API_KEY` | Secret | For morning emails. Needs your own domain verified in Resend |
-| `EMAIL_FROM` | Text | For example `My Gym CRM <reports@yourdomain.com>` |
+| `EMAIL_FROM` | Text | For example `GymOS <reports@yourdomain.com>` |
 
 `GAS_URL` and `GAS_KEY` belong to the old version and can be deleted after launch.
 
@@ -39,14 +39,31 @@ Workers & Pages > gymcrm > Settings > Variables and secrets.
 Filled in. Razorpay also asks for a physical address on the contact page: add it to `public/contact.html` and `privacy.html` before connecting payments.
 
 ## 5. Your own gym
-Sign in and choose **Use my existing sheet** (needs the optional picker settings), then pick your current Gym CRM sheet.
+Sign in and choose **Use my existing sheet** (needs the optional picker settings), then pick your current GymOS sheet.
 Afterwards, delete the daily trigger in the old Apps Script so you do not get two reports.
 
-## 6. Payments (later)
+## 6. Automatic WhatsApp reminders (test only)
+Off until these are set. Uses WhatsApp's official Cloud API with Meta's free test number, which reaches up to 5 numbers you verify.
+The app itself also refuses to write to anyone outside `WHATSAPP_TEST_NUMBERS`, so real members never get a test message.
+1. developers.facebook.com > Create App > **Connect with customers through WhatsApp**. In **API Setup**, add your own phone under "To".
+2. WhatsApp Manager > Message templates > create `membership_ending`, language English, with four blanks:
+   `Hi {{1}}, your {{2}} membership at {{3}} ends on {{4}}. Reply here or visit the front desk if you have a question.`
+3. In Cloudflare add `WHATSAPP_TOKEN` (Secret), `WHATSAPP_PHONE_ID` (Text, the test number's ID) and `WHATSAPP_TEST_NUMBERS` (Text, for example `919876543210`).
+4. Add a member with that number whose plan ends within 3 days. The message goes out at the "Daily report hour" in the sheet's Settings tab.
+
+Reaching real members needs each gym's own WhatsApp Business number, approved wording, the member's consent, and a paid rate per message.
+
+## 7. Speed, logs and rollback
+- **Speed:** Cloudflare > gymcrm > Observability > Query Builder: filter `event = api`, show **p95** of `ms`, group by `action`. Add an alert there if you want one.
+- **Logs:** every line is JSON with an `event` name. They hold no member details.
+- **Rollback:** Cloudflare > gymcrm > Settings > Build > Deploy command: `npm run deploy`. It tests, deploys, checks the live app and puts the previous version back if a check fails.
+
+## 8. Payments (later)
 Razorpay is not connected. Until it is, an account locks when its 7 days end. To open one by hand, set `plan` and
 `paid_until` for that user in the Supabase `subscriptions` table. Prices live in `src/plans.js` (and on the landing and terms pages; a test checks they match).
 
 ## For developers
 - `npm install`, `npm test` (uses fake Google, Supabase and Resend), `npm run dev` (put the settings in `.dev.vars`).
-- `src/worker.js` routes, sign-in, cron. `src/gym-object.js` one queue per gym. `src/gym.js` the sheet actions moved from `Code.gs`.
+- `public/app.js` the app's screens. Changes show at once and are then saved; the sheet's answer has the last word.
+- `src/worker.js` routes, sign-in, limits, cron. `src/gym-object.js` one queue per gym. `src/gym.js` the sheet actions moved from `Code.gs`.
 - `Code.gs` and the root `Index.html` are the original single-gym version, kept for reference. The app is now `public/app.html`.

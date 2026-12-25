@@ -75,7 +75,7 @@ export function newSheetDoc({ gym, owner, whatsapp, email }) {
     data: [{ startRow: 0, startColumn: 0, rowData, columnMetadata: widths.map((pixelSize) => ({ pixelSize })) }],
   });
   return {
-    properties: { title: gym + ' · Gym CRM', timeZone: 'Asia/Kolkata', locale: 'en_GB' },
+    properties: { title: gym + ' · GymOS', timeZone: 'Asia/Kolkata', locale: 'en_GB' },
     sheets: [
       tab(1, 'Clients', HEADERS.length, [rowOf(HEADERS, head), ...Array(ROWS - 1).fill(blankRow)], [110, 180, 130]),
       tab(2, 'Settings', 2, [rowOf(['Setting', 'Value'], BOLD), ...settings.map((r) => rowOf(r))], [280, 260]),
@@ -88,10 +88,10 @@ export function newSheetDoc({ gym, owner, whatsapp, email }) {
 export async function checkExistingSheet(token, id) {
   const info = await sheetInfo(token, id);
   const tabs = info.sheets.map((s) => s.properties.title);
-  if (!tabs.includes('Clients')) throw new AppError('That sheet has no "Clients" tab. Pick a Gym CRM sheet or create a new one.');
+  if (!tabs.includes('Clients')) throw new AppError('That sheet has no "Clients" tab. Pick a GymOS sheet or create a new one.');
   const [head] = await readRanges(token, id, ['Clients!A1:M1']);
   const cols = (head[0] || []).map((h) => String(h).trim().toLowerCase());
-  if (HEADERS.some((h, i) => cols[i] !== h.toLowerCase())) throw new AppError('The columns in that sheet do not match Gym CRM. Create a new sheet instead.');
+  if (HEADERS.some((h, i) => cols[i] !== h.toLowerCase())) throw new AppError('The columns in that sheet do not match GymOS. Create a new sheet instead.');
 }
 
 /* ---------------- one gym ---------------- */
@@ -125,7 +125,8 @@ function readClient(r) {
 }
 
 export class GymSheet {
-  constructor(token, id, email) { this.t = token; this.id = id; this.email = email; }
+  /** `info` is the tab list from an earlier visit. It rarely changes, so remembering it saves a trip to Google. */
+  constructor(token, id, email, info) { this.t = token; this.id = id; this.email = email; this.info = info; }
 
   async load() {
     // The whole Settings/Plans tabs may be missing in an owner's own sheet, so check the tab list first.
@@ -154,8 +155,11 @@ export class GymSheet {
     if (i < 0) throw new AppError('Client not found. Refresh and try again.');
     return i + 2;
   }
-  write(row, from, to, values) { return writeRange(this.t, this.id, `Clients!${from}${row}:${to}${row}`, [values]); }
-  async fresh() { return (await this.load()).data(); }
+  /** Saves to the sheet, then makes the same change to the copy in hand, so the answer needs no second read. */
+  async write(row, from, to, values) {
+    await writeRange(this.t, this.id, `Clients!${from}${row}:${to}${row}`, [values]);
+    values.forEach((v, i) => { this.rows[row - 2][from.charCodeAt(0) - 65 + i] = v; });
+  }
 
   async saveClient(f) {
     f = f || {};
@@ -174,13 +178,18 @@ export class GymSheet {
       await this.write(row, 'B', 'K', [...body, paidOn, str(f.notes)]);
     } else {
       const used = new Set(this.rows.map((r) => str(r[0])));
-      let id;
-      do id = 'M' + today().slice(2).replace(/-/g, '') + '-' + Math.floor(1000 + Math.random() * 9000); while (used.has(id));
-      await appendRow(this.t, this.id, 'Clients!A1:M1', [id, ...body, paid ? nowSerial() : '', str(f.notes), nowSerial(), '']);
+      // The app shows a new member before the save finishes, so it picks the ID. Anything odd or taken is replaced.
+      let id = /^M\d{6}-\d{4,8}$/.test(f.newId) ? f.newId : '';
+      const twin = id && this.clients().find((c) => c.id === id);
+      if (twin && twin.name === name && twin.phone === phone) return this.data(); // already saved, only the answer was lost
+      if (!id || used.has(id)) do id = 'M' + today().slice(2).replace(/-/g, '') + '-' + Math.floor(1000 + Math.random() * 9000); while (used.has(id));
+      const made = [id, ...body, paid ? nowSerial() : '', str(f.notes), nowSerial(), ''];
+      await appendRow(this.t, this.id, 'Clients!A1:M1', made);
+      this.rows.push(made);
     }
-    return this.fresh();
+    return this.data();
   }
-  async markPaid(id) { await this.write(this.row(id), 'I', 'J', ['Paid', nowSerial()]); return this.fresh(); }
+  async markPaid(id) { await this.write(this.row(id), 'I', 'J', ['Paid', nowSerial()]); return this.data(); }
   /** The new period starts the day after the old one ends, or today if it already ended. */
   async renewClient(id, planName, startStr, payment) {
     const row = this.row(id);
@@ -192,18 +201,27 @@ export class GymSheet {
     const note = (c.notes ? c.notes + ' | ' : '') + 'Renewed ' + today() + ' (' + plan.name + ')';
     await this.write(row, 'D', 'K', [plan.name, plan.months, plan.price, toSerial(start), toSerial(addMonths(start, plan.months)),
       paid ? 'Paid' : 'Pending', paid ? nowSerial() : '', note]);
-    return this.fresh();
+    return this.data();
   }
   async deleteClient(id) {
     const row = this.row(id);
-    const tab = this.info.sheets.find((s) => s.properties.title === 'Clients').properties.sheetId;
-    await deleteRow(this.t, this.id, tab, row);
-    return this.fresh();
+    // Look the tab up again: deleting by a remembered number could hit the wrong tab if the owner rebuilt it.
+    this.info = await sheetInfo(this.t, this.id);
+    const tab = this.info.sheets.find((s) => s.properties.title === 'Clients');
+    if (!tab) throw new AppError('The "Clients" tab is missing from your Google Sheet.', 'sheet_missing');
+    await deleteRow(this.t, this.id, tab.properties.sheetId, row);
+    this.rows.splice(row - 2, 1);
+    return this.data();
   }
-  async markReminded(id) { await this.write(this.row(id), 'M', 'M', [nowSerial()]); return this.fresh(); }
+  async markReminded(id) { await this.write(this.row(id), 'M', 'M', [nowSerial()]); return this.data(); }
 }
 
-/* ---------------- morning report ---------------- */
+/* ---------------- mornings ---------------- */
+/** Plans that end within the reminder days and were not reminded since that window opened. */
+export function needReminder({ clients, today: t, settings }) {
+  return clients.filter((c) => c.expiry && c.expiry >= t && t >= addDays(c.expiry, -settings.remindDays) &&
+    !(c.reminded && c.reminded >= addDays(c.expiry, -settings.remindDays)));
+}
 export function reportCounts(data) {
   const t = parts(data.today).getTime();
   const days = (c) => (parts(c.expiry) ? Math.round((parts(c.expiry).getTime() - t) / 864e5) : -9999);

@@ -1,4 +1,4 @@
-# My Gym CRM
+# GymOS
 
 Gym owners sign in with Google, get their own Google Sheet, and track members, payments and renewals from their phone.
 7-day free trial, then ₹600 a month, ₹3,200 for 6 months or ₹7,000 a year.

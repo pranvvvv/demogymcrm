@@ -1,4 +1,4 @@
--- Gym CRM SaaS: customer accounts only. Gym members are never stored here;
+-- GymOS SaaS: customer accounts only. Gym members are never stored here;
 -- they stay in each customer's own Google Sheet.
 -- Run once in Supabase: SQL Editor > New query > paste > Run.
 

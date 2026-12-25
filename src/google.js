@@ -1,6 +1,12 @@
 /** Google sign-in and the Sheets calls. */
+import { log } from './log.js';
+
 const DRIVE_FILE = 'https://www.googleapis.com/auth/drive.file';
 const SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets';
+
+// A stuck Google call must not hold up the gym's other saves.
+const patience = () => AbortSignal.timeout(20000);
+const slow = () => { throw new AppError('Google did not answer. Please try again.'); };
 
 /** Error the app knows how to show: code 'reconnect' or 'sheet_missing' gives a one-tap fix. */
 export class AppError extends Error {
@@ -20,13 +26,13 @@ export function authUrl(env, { redirectUri, state, nonceHash, challenge, consent
 
 async function token(env, params) {
   const res = await fetch('https://oauth2.googleapis.com/token', {
-    method: 'POST',
+    method: 'POST', signal: patience(),
     body: new URLSearchParams({ client_id: env.GOOGLE_CLIENT_ID, client_secret: env.GOOGLE_CLIENT_SECRET, ...params }),
-  });
+  }).catch(slow);
   const out = await res.json().catch(() => ({}));
   if (res.ok) return out;
   if (out.error === 'invalid_grant') throw new AppError('Google needs you to connect again.', 'reconnect');
-  console.error('google token', res.status, out.error);
+  log('google_token_failed', { level: 'error', status: res.status, reason: out.error });
   throw new AppError('Google did not answer. Please try again.');
 }
 
@@ -39,24 +45,24 @@ export const hasSheetAccess = (scope) => String(scope || '').split(' ').includes
 
 async function sheets(accessToken, method, path, body) {
   const res = await fetch(SHEETS + path, {
-    method,
+    method, signal: patience(),
     headers: { authorization: 'Bearer ' + accessToken, ...(body ? { 'content-type': 'application/json' } : {}) },
     body: body ? JSON.stringify(body) : undefined,
-  });
+  }).catch(slow);
   if (res.ok) return res.json();
   const text = await res.text();
   if (res.status === 401) throw new AppError('Google needs you to connect again.', 'reconnect');
   if (res.status === 404 || res.status === 403) {
     if (/RATE_LIMIT|quota/i.test(text)) throw new AppError('Google is busy. Please try again in a minute.');
     if (/SERVICE_DISABLED|has not been used in project/i.test(text)) {
-      console.error('Google Sheets API is switched off in the Google Cloud project');
+      log('sheets_api_switched_off', { level: 'error' });
       throw new AppError('Google Sheets is not switched on for this app yet.');
     }
     if (/insufficient.*scope/i.test(text)) throw new AppError('Google needs you to connect again.', 'reconnect');
     throw new AppError('Your Google Sheet was deleted or moved out of reach.', 'sheet_missing');
   }
   if (res.status === 429) throw new AppError('Google is busy. Please try again in a minute.');
-  console.error('sheets', method, res.status, text.slice(0, 300));
+  log('sheets_failed', { level: 'error', method, status: res.status, reason: (text.match(/"status":\s*"(\w+)"/) || [])[1] });
   throw new AppError('Google Sheets did not answer. Please try again.');
 }
 

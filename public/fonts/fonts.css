@@ -1,0 +1,5 @@
+/* Inter and Archivo, cut down to what the app uses. "optional" means text never jumps when a font arrives late. */
+@font-face{font-family:Inter;font-weight:400 700;font-display:optional;src:url(/fonts/inter.woff2) format("woff2")}
+@font-face{font-family:Inter;font-weight:400 700;font-display:optional;src:url(/fonts/inter-rupee.woff2) format("woff2");unicode-range:U+20B9}
+@font-face{font-family:Archivo;font-weight:700 900;font-display:optional;src:url(/fonts/archivo.woff2) format("woff2")}
+@font-face{font-family:Archivo;font-weight:700 900;font-display:optional;src:url(/fonts/archivo-rupee.woff2) format("woff2");unicode-range:U+20B9}
