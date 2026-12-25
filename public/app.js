@@ -298,7 +298,7 @@ let opener=null;
 function openSheet(html,kind=''){
   const s=$('#sheet'),sc=$('#scrim');
   if((s.dataset.kind||'')!==kind){ // start from the other shape's closed position, without sliding between the two
-    s.style.transition='none';sc.classList.remove('on');s.classList.toggle('pop',kind==='pop');s.classList.toggle('side',kind==='side');s.classList.remove('full');s.dataset.kind=kind;void s.offsetWidth;s.style.transition='';
+    s.style.transition='none';sc.classList.remove('on');s.classList.toggle('pop',kind==='pop');s.classList.toggle('side',kind==='side');s.dataset.kind=kind;void s.offsetWidth;s.style.transition='';
   }
   const fresh=!sc.classList.contains('on');
   s.innerHTML='<div class="grab"></div>'+html;
@@ -615,7 +615,7 @@ async function toggleAlerts(b){
       reg.showNotification('Morning alert is on',{body:'This is how GymOS will tell you when plans are about to end.',icon:'/icons/icon-192.png?v=2',tag:'morning'}).catch(()=>{});
     }
   }catch(e){toast(e.name==='AbortError'?'This browser could not turn on alerts.':e.message)}
-  refresh();if($('#scrim.on .side'))sidePanel();
+  refresh();
 }
 async function alertsOff(){
   const sub=await phonePush();
@@ -650,11 +650,9 @@ const CROSS='<button class="x" type="button" data-act="close" aria-label="Close"
 const myPlan=()=>ME.access.status==='trial'?'Free trial':((ME.plans.find(p=>p.id===ME.access.plan)||{}).name||'');
 const planUntil=()=>nice(ymd(new Date(ME.access.until)));
 /* The panel behind the round button at the top right. */
-const PANEL=new URLSearchParams(location.search).get('panel')||'a';
 function sidePanel(){
   const at=view(),name=gated&&ME?ME.gym||'Your gym':G();
   const top='<div class="side-top"><div><h2>'+esc(name)+'</h2><p>'+esc(ME?ME.email:ownerName())+'</p></div>'+CROSS+'</div>';
-  if(PANEL==='b'&&!gated){openSheet(top+'<a class="back" href="#home" data-act="close">'+icon('home')+'Dashboard</a>'+settingsList(),'side');$('#sheet').classList.add('full');return}
   const go=(attr,n,label,value='')=>'<a class="go" '+attr+'>'+icon(n)+'<span>'+label+'</span>'+(value?'<em>'+esc(value)+'</em>':'')+'</a>';
   const page=(v,n,label)=>go('href="#'+v+'" data-act="close"'+(at===v?' aria-current="page"':''),n,label);
   openSheet(top+'<div class="menu">'+(gated?'':page('home','home','Dashboard')+page('settings','gear','Settings'))+
