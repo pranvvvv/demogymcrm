@@ -210,37 +210,37 @@ function memberList(){
   const live=cs.filter(c=>c.days>=0),dead=cs.filter(c=>c.days<0).sort((a,b)=>b.days-a.days);
   return paged('members',live.concat(dead),c=>row(c))||'<p class="empty">No members match.</p>';
 }
-V.add=()=>{
+/* Adding or editing a member happens on a small card over whatever page is open. */
+function addCard(){
   const c=editId?S.clients.find(x=>x.id===editId):null;
-  const p0=c?c.plan:(S.plans[0]||{}).name;
-  form=form||{plan:p0,start:c?c.start:tdy(),payment:c?c.payment:'Paid'};
-  const d=form.draft; // what was typed, if the save did not go through
+  form=form||{plan:c?c.plan:(S.plans[0]||{}).name,start:c?c.start:tdy(),payment:c?c.payment:'Paid'};
+  const d=form.draft; // what was typed before the card was closed, or before a save that failed
   const plan=S.plans.find(p=>p.name===form.plan)||S.plans[0]||{months:1,price:0};
-  const ph=d?d.phone:c?String(c.phone).slice(-10):'';
-  return `<h1>${c?'Edit member':'New member'}</h1>
-  <p class="sub" style="margin:8px 0 18px">${c?'Changes are saved to the same row in your sheet.':'Saved straight to your Google Sheet and shown on the dashboard.'}</p>
-  <form id="f" novalidate>
-    <div class="two-col">
-      <label for="f-name">Full name<input class="in" id="f-name" name="name" required autocomplete="off" placeholder="e.g. Rahul Verma" value="${esc(d?d.name:c?c.name:'')}"></label>
-      <label for="f-phone">WhatsApp number<span class="ph"><input class="in cc" value="+${esc(S.settings.cc||'91')}" readonly tabindex="-1" aria-label="Country code"><input class="in" id="f-phone" name="phone" type="tel" inputmode="numeric" maxlength="14" required placeholder="10-digit mobile" value="${esc(ph)}"></span></label>
+  const ph=d?d.phone:c?String(c.phone).slice(-10):'',note=d?d.notes:c?c.notes:'';
+  openSheet(`<form id="f" class="mini" novalidate>
+    <div class="mini-top"><h2>${c?'Edit member':'New member'}</h2><button class="x" type="button" data-act="close" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div class="group">
+      <label class="cell" for="f-name"><span>Name</span><input id="f-name" name="name" required autocomplete="off" autocapitalize="words" enterkeyhint="next" placeholder="Rahul Verma" value="${esc(d?d.name:c?c.name:'')}"></label>
+      <label class="cell" for="f-phone"><span>WhatsApp</span><i>+${esc(S.settings.cc||'91')}</i><input id="f-phone" name="phone" type="tel" inputmode="numeric" maxlength="14" required placeholder="10-digit mobile" value="${esc(ph)}"></label>
     </div>
-    <div><div style="font-weight:600;font-size:14px;margin-bottom:6px">Plan</div>
-      <div class="plans">${S.plans.map(p=>'<button type="button" class="plan" data-plan="'+esc(p.name)+'" aria-pressed="'+(p.name===form.plan)+'"><b>'+esc(p.name)+'</b><span>'+cur()+money(p.price)+' · '+p.months+(p.months>1?' months':' month')+'</span></button>').join('')}</div></div>
-    <div class="two-col">
-      <label for="f-start">Starting date<input class="in" id="f-start" name="start" type="date" required value="${esc(form.start)}"></label>
-      <label for="f-amount">Amount (${esc(cur())})<input class="in" id="f-amount" name="amount" type="number" inputmode="numeric" min="0" value="${esc(d?d.amount:c&&c.plan===form.plan?c.amount:plan.price)}"></label>
+    <div class="mini-plans" role="group" aria-label="Plan" style="--c:${Math.min(4,S.plans.length||1)}">${S.plans.map(p=>'<button type="button" data-plan="'+esc(p.name)+'" aria-pressed="'+(p.name===form.plan)+'"><b>'+esc(p.name)+'</b><span>'+cur()+money(p.price)+'</span></button>').join('')}</div>
+    <div class="group half">
+      <label class="cell up" for="f-start"><span>Starts</span><input id="f-start" name="start" type="date" required value="${esc(form.start)}"></label>
+      <label class="cell up" for="f-amount"><span>Amount (${esc(cur())})</span><input id="f-amount" name="amount" type="number" inputmode="numeric" min="0" value="${esc(d?d.amount:c&&c.plan===form.plan?c.amount:plan.price)}"></label>
     </div>
-    <div><div style="font-weight:600;font-size:14px;margin-bottom:6px">Payment</div>
-      <div class="seg"><button type="button" class="paid" data-pay="Paid" aria-pressed="${form.payment==='Paid'}">Paid</button><button type="button" class="pend" data-pay="Pending" aria-pressed="${form.payment!=='Paid'}">Not paid yet</button></div></div>
-    <label for="f-notes">Notes (optional)<textarea class="in" id="f-notes" name="notes" placeholder="Goal, trainer, timing…">${esc(d?d.notes:c?c.notes:'')}</textarea></label>
-    <div class="summary" id="sum"></div>
-    <p class="err" id="ferr" hidden></p>
-    <button class="btn hot block" id="save" type="submit" style="min-height:54px;font-size:17px">${c?'Save changes':'Add member'}</button>
-    ${c?'<button class="btn block" type="button" id="cancel">Cancel</button>':''}
-  </form>`;
-};
-function updSum(){const el=$('#sum');if(!el)return;const p=S.plans.find(p=>p.name===form.plan)||S.plans[0];const st=$('#f-start').value||tdy();
-  el.innerHTML='<div><span>Valid till</span><b>'+esc(nice(addMonths(st,p.months)))+'</b></div><div style="text-align:right"><span>'+esc(p.name)+' · '+esc(form.payment==='Paid'?'Paid':'Not paid')+'</span><b>'+esc(cur()+money($('#f-amount').value||0))+'</b></div>'}
+    <div class="group"><button class="cell" type="button" role="switch" id="f-paid" aria-checked="${form.payment==='Paid'}"><span id="f-paidt"></span><em class="tog"></em></button></div>
+    <label class="group" id="notebox" for="f-notes"${note?'':' hidden'}><textarea id="f-notes" name="notes" rows="2" aria-label="Notes" placeholder="Goal, trainer, timing…">${esc(note)}</textarea></label>
+    <div class="mini-end"><span id="sum"></span><button type="button" id="addnote"${note?' hidden':''}>Add a note</button></div>
+    <p class="err" id="ferr" role="alert" hidden></p>
+    <button class="btn hot block" id="save" type="submit">${c?'Save changes':'Add member'}</button>
+  </form>`,'pop');
+  bindForm();
+}
+function updSum(){
+  const p=S.plans.find(p=>p.name===form.plan)||S.plans[0]||{months:1};
+  $('#sum').innerHTML='Valid till <b>'+esc(nice(addMonths($('#f-start').value||tdy(),p.months)))+'</b>';
+  $('#f-paidt').textContent=form.payment==='Paid'?'Paid':'Not paid yet';
+}
 /* An empty list says why it is empty and who comes next. */
 function nobodyDue(){
   const next=all().filter(c=>c.st==='active').sort((a,b)=>a.days-b.days)[0];
@@ -282,8 +282,13 @@ V.report=()=>{
 /* ---------- member sheet ---------- */
 const phone=matchMedia('(max-width:699px)');
 let opener=null;
-function openSheet(html){
-  const s=$('#sheet'),sc=$('#scrim'),fresh=!sc.classList.contains('on');
+/* kind 'pop' is a small card in the middle of the screen; without it, a sheet from the bottom. */
+function openSheet(html,kind=''){
+  const s=$('#sheet'),sc=$('#scrim'),pop=kind==='pop';
+  if(s.classList.contains('pop')!==pop){ // start from the other shape's closed position, without sliding between the two
+    s.style.transition='none';sc.classList.remove('on');s.classList.toggle('pop',pop);void s.offsetWidth;s.style.transition='';
+  }
+  const fresh=!sc.classList.contains('on');
   s.innerHTML='<div class="grab"></div>'+html;
   if(!fresh)return;
   opener=document.activeElement;
@@ -294,6 +299,7 @@ function openSheet(html){
 }
 function closeSheet(){
   const sc=$('#scrim');if(!sc.classList.contains('on'))return;
+  if($('#f'))document.activeElement.blur();
   sc.classList.remove('on');sc.inert=true;document.documentElement.classList.remove('sheeted');
   if(opener&&opener.isConnected)opener.focus({preventScroll:true});
 }
@@ -358,14 +364,12 @@ function render(){
   if(gated||!ready)return;
   const v=view();
   chrome(v);
-  if(v!=='add'){editId='';form=null}
   $('#view').innerHTML=V[v]();
-  if(v==='add')bindForm();
   if(v==='members')slidePill(false);
   if(v==='home')holdPlate();
   roll();
 }
-const TITLE={home:'Home',members:'Members',add:'New member',reminders:'Reminders',report:'Daily report'};
+const TITLE={home:'Home',members:'Members',reminders:'Reminders',report:'Daily report'};
 /* The dark pill behind the chosen filter. */
 function slidePill(move){
   const on=document.querySelector('.chip[aria-pressed=true]'),pill=$('.ink-pill');if(!on||!pill)return;
@@ -404,17 +408,16 @@ function chrome(v){
   $('#today').textContent=short(tdy());
   $('#demo').hidden=!!S.settings.live;
   accountBar();
-  const tabs=[...document.querySelectorAll('nav a')],nav=$('#nav');nav.dataset.at=v;nav.style.setProperty('--i',tabs.findIndex(a=>a.dataset.v===v));
-  $('#ttl').textContent=v==='add'&&editId?'Edit member':TITLE[v];
+  const tabs=[...document.querySelectorAll('nav>*:not(.ind)')],nav=$('#nav');nav.dataset.at=v;nav.style.setProperty('--i',tabs.findIndex(a=>a.dataset.v===v));
+  $('#ttl').textContent=TITLE[v];
   tabs.forEach(a=>{if(a.dataset.v===v)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
   const due=toRemind().length;const b=$('#badge');b.classList.toggle('new',b.textContent!==String(due));b.hidden=!due;b.textContent=due;
 }
-/* New data arrived while the owner may be typing: never redraw a form, and keep the search box as it is. */
+/* New data arrived while the owner may be typing: keep the search box as it is. The member card is outside the page, so it stays too. */
 function refresh(){
   if(gated||!ready)return;
   document.body.classList.remove('roll');$('#view').classList.remove('enter');
   const v=view();
-  if(v==='add'){chrome(v);return}
   const q=$('#q');
   if(q&&document.activeElement===q){chrome(v);$('#mlist').innerHTML=memberList();return}
   render();
@@ -453,11 +456,17 @@ function recall(){try{return JSON.parse(localStorage.getItem(LAST)||'null')}catc
 const indiaToday=()=>new Date(Date.now()+5.5*36e5).toISOString().slice(0,10);
 function bindForm(){
   const f=$('#f');updSum();
-  f.addEventListener('input',()=>{updSum();$('#ferr').hidden=true});
+  /* Closing the card by accident must not lose what was typed. */
+  const keep=()=>{form.start=$('#f-start').value;form.draft={...form.draft,name:$('#f-name').value,phone:$('#f-phone').value,amount:$('#f-amount').value,notes:$('#f-notes').value}};
+  f.addEventListener('input',()=>{keep();updSum();$('#ferr').hidden=true});
+  $('#f-name').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('#f-phone').focus()}};
+  const slide=move=>{const on=f.querySelector('.mini-plans [aria-pressed=true]'),box=on&&on.parentNode;if(!on)return;
+    box.classList.toggle('go',move);box.style.setProperty('--x',on.offsetLeft+'px');box.style.setProperty('--y',on.offsetTop+'px');box.style.setProperty('--w',on.offsetWidth+'px');box.style.setProperty('--h',on.offsetHeight+'px')};
+  slide(false);
   f.querySelectorAll('[data-plan]').forEach(b=>b.onclick=()=>{form.plan=b.dataset.plan;const p=S.plans.find(x=>x.name===form.plan);
-    f.querySelectorAll('[data-plan]').forEach(x=>x.setAttribute('aria-pressed',x===b));$('#f-amount').value=p.price;updSum()});
-  f.querySelectorAll('[data-pay]').forEach(b=>b.onclick=()=>{form.payment=b.dataset.pay;f.querySelectorAll('[data-pay]').forEach(x=>x.setAttribute('aria-pressed',x===b));updSum()});
-  $('#cancel')&&($('#cancel').onclick=()=>{const id=editId;location.hash='#members';setTimeout(()=>member(id),50)});
+    f.querySelectorAll('[data-plan]').forEach(x=>x.setAttribute('aria-pressed',x===b));slide(true);$('#f-amount').value=p.price;keep();updSum()});
+  $('#f-paid').onclick=()=>{form.payment=form.payment==='Paid'?'Pending':'Paid';$('#f-paid').setAttribute('aria-checked',form.payment==='Paid');keep();updSum()};
+  $('#addnote').onclick=()=>{$('#notebox').hidden=false;$('#addnote').hidden=true;$('#f-notes').focus()};
   f.onsubmit=e=>{e.preventDefault();const err=$('#ferr');err.hidden=true;
     const data={id:editId,name:$('#f-name').value.trim(),phone:$('#f-phone').value,plan:form.plan,start:$('#f-start').value,amount:$('#f-amount').value,payment:form.payment,notes:$('#f-notes').value};
     if(!data.name||String(data.phone).replace(/\D/g,'').length<10||!data.start){const b=$('#save');b.classList.remove('nope');void b.offsetWidth;b.classList.add('nope')}
@@ -465,19 +474,18 @@ function bindForm(){
     if(String(data.phone).replace(/\D/g,'').length<10){err.textContent='Please enter a 10-digit WhatsApp number.';err.hidden=false;$('#f-phone').focus();return}
     if(!data.start){err.textContent='Please pick a starting date.';err.hidden=false;return}
     const wasEdit=!!editId;
-    if(!wasEdit)data.newId=form.draft?form.draft.newId:'M'+tdy().slice(2).replace(/-/g,'')+'-'+String(100000+crypto.getRandomValues(new Uint32Array(1))[0]%900000);
+    if(!wasEdit)data.newId=form.draft&&form.draft.newId?form.draft.newId:'M'+tdy().slice(2).replace(/-/g,'')+'-'+String(100000+crypto.getRandomValues(new Uint32Array(1))[0]%900000);
     const job=run('saveClient',[data],wasEdit?'Changes saved':'');
     const back=e=>{ // open the form again with everything that was typed
       if(gated)return;
-      closeSheet();editId=data.id;form={plan:data.plan,start:data.start,payment:data.payment,draft:data};
-      if(view()==='add')render();else location.hash='#add';
-      setTimeout(()=>{const x=$('#ferr');if(x){x.textContent='Not saved. '+((e&&e.message)||'Please try again.');x.hidden=false}},80)};
-    if(wasEdit){location.hash='#members';setTimeout(()=>member(data.id),60);job.catch(back);return}
+      editId=data.id;form={plan:data.plan,start:data.start,payment:data.payment,draft:data};
+      addCard();const x=$('#ferr');x.textContent='Not saved. '+((e&&e.message)||'Please try again.');x.hidden=false};
+    editId='';form=null;
+    if(wasEdit){member(data.id);job.catch(back);return}
     const c=info(S.clients.find(x=>x.id===data.newId));
-    location.hash='#home';
     openSheet(`${barbell('lift')}<h2>${esc(first(c.name))} is in!</h2><p class="sub" style="margin-top:8px"><span id="saving">Saving to your sheet…</span> ${esc(c.plan)} plan, valid till ${esc(nice(c.expiry))}.</p>
       <div class="sact"><div class="full">${waBtn(c,'welcome','Send welcome on WhatsApp',false).replace('class="btn wa','class="btn wa block')}</div>
-      <a class="btn" href="#add" data-act="close">Add another</a><button class="btn" data-act="close">Done</button></div>`);
+      <button class="btn" data-act="add">Add another</button><button class="btn" data-act="close">Done</button></div>`,'pop');
     job.then(()=>{const x=$('#saving');if(x)x.textContent='Saved to your sheet.'},back);
   };
 }
@@ -493,21 +501,24 @@ document.addEventListener('click',e=>{
   if(t.id==='mail'){t.disabled=true;call('sendReportNow').then(m=>{toast(String(m));t.disabled=false}).catch(err=>{toast(err.message||'Could not send');t.disabled=false});return}
   const a=t.dataset.act,id=t.dataset.id;
   if(a==='close'){closeSheet();return}
+  if(a==='add'){if(editId){editId='';form=null}addCard();return}
   if(a==='paid'){tryRun('markPaid',[id],'Marked as paid');member(id,true)}
   if(a==='queue')startQueue();
   if(a==='skip')queueNext();
   if(a==='alerts')toggleAlerts(t);
   if(a==='install'&&installer){const p=installer;installer=null;p.prompt();p.userChoice.then(()=>refresh(),()=>{})}
   if(a==='renew')renew(id);
-  if(a==='edit'){closeSheet();const c=S.clients.find(x=>x.id===id);editId=id;form={plan:c.plan,start:c.start,payment:c.payment};
-    if(view()==='add')render();else location.hash='#add'}
+  if(a==='edit'){editId=id;form=null;addCard()}
   if(a==='del'){if(t.dataset.sure){closeSheet();tryRun('deleteClient',[id],'Member deleted')}else{t.dataset.sure='1';t.textContent='Tap again to delete for good'}}
 });
 document.addEventListener('input',e=>{if(e.target.id==='q'){query=e.target.value;shown.members=PAGE;$('#mlist').innerHTML=memberList()}});
 $('#scrim').addEventListener('click',e=>{if(e.target.id==='scrim')closeSheet()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSheet()});
 let tab=view();
+/* #add comes from the phone's app shortcut: open the card over Home. */
+function shortcut(){if(location.hash!=='#add')return;history.replaceState(null,'',location.pathname+location.search+'#home');editId='';form=null;addCard()}
 window.addEventListener('hashchange',()=>{
+  if(location.hash==='#add'&&ready&&!gated){shortcut();return}
   const order=Object.keys(TITLE),v=view(),dir=Math.sign(order.indexOf(v)-order.indexOf(tab));tab=v;
   render();window.scrollTo(0,0);
   if(ready&&!gated)enter(dir);
@@ -515,10 +526,12 @@ window.addEventListener('hashchange',()=>{
 const onScroll=()=>{const c=document.body.classList;c.toggle('scrolled',scrollY>4);c.toggle('titled',scrollY>48&&!gated&&view()!=='home')};
 window.addEventListener('scroll',onScroll,{passive:true});
 window.addEventListener('resize',()=>slidePill(false));
+/* Keep the card in the part of the screen the keyboard leaves free. */
+if(window.visualViewport){const vv=visualViewport,fit=()=>{const st=$('#scrim').style;st.setProperty('--kb',Math.max(0,innerHeight-vv.height)+'px');st.setProperty('--vt',vv.offsetTop+'px')};vv.addEventListener('resize',fit);vv.addEventListener('scroll',fit)}
 document.fonts.ready.then(()=>slidePill(false));
 document.addEventListener('touchstart',()=>{},{passive:true}); // iPhones only show pressed buttons when the page listens for touches
 /* Android phones give a small tap back. iPhones do not let web apps do this. */
-document.addEventListener('click',e=>{if(e.target.closest('.btn,nav a,.chip,.plan,.seg button,#plate'))navigator.vibrate?.(8)});
+document.addEventListener('click',e=>{if(e.target.closest('.btn,nav a,.addbtn,.chip,.plan,.seg button,.mini-plans button,#f-paid,#plate'))navigator.vibrate?.(8)});
 
 /* ---------- reminders one after another ---------- */
 let queue=[],queueAt=0;
@@ -663,9 +676,9 @@ function skeleton(){
 }
 function show(){if(!ready)document.body.classList.add('roll');ready=true;gated='';document.body.classList.remove('gated')}
 function start(){
-  if(MODE==='demo')return call('getData').then(d=>{show();S=saved=d;render();enter(0)});
+  if(MODE==='demo')return call('getData').then(d=>{show();S=saved=d;render();enter(0);shortcut()});
   const last=recall();
-  if(last&&last.ME&&last.data&&!ready){ME=last.ME;S=saved={...last.data,today:indiaToday()};show();render();enter(0)}
+  if(last&&last.ME&&last.data&&!ready){ME=last.ME;S=saved={...last.data,today:indiaToday()};show();render();enter(0);shortcut()}
   else if(!ready)skeleton();
   // Both at once; the account answer decides whether the members may be shown.
   const members=api('/api',{action:'getData',args:[]});members.catch(()=>{});
@@ -674,7 +687,7 @@ function start(){
     if(!me.access.ok)return gate('plan_needed');
     if(!me.googleOk)return gate('reconnect');
     if(!me.sheetUrl)return gate('setup');
-    return members.then(d=>{const first=!ready||gated;show();take(d);if(first)render()});
+    return members.then(d=>{const first=!ready||gated;show();take(d);if(first){render();shortcut()}});
   }).catch(e=>{
     if(GATES.includes(e.code))gate(e.code);
     else if(ready&&!gated)toast(e.message+' Showing your last saved view.');
