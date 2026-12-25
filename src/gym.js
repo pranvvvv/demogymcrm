@@ -10,6 +10,8 @@ const SETTING_KEYS = {
   'Gym name': 'gym', 'Owner name': 'owner', 'Owner WhatsApp (with country code)': 'ownerPhone',
   'Owner email (daily report)': 'ownerEmail', 'Country code': 'cc', 'Currency symbol': 'cur',
   'Remind days before expiry': 'remindDays', 'Daily report hour (0-23)': 'reportHour',
+  // Only in a trainer's sheet, see trainer.js. A sheet without a business type belongs to a gym.
+  'Business name': 'gym', 'Business type': 'type', 'Remind when sessions left': 'lowSessions', 'Cancel notice (hours)': 'cancelHours',
 };
 const DEFAULT_PLANS = [['Monthly', 1, 1000], ['Quarterly', 3, 2700], ['Half-yearly', 6, 5000], ['Yearly', 12, 9000]];
 
@@ -20,9 +22,9 @@ const pad = (n) => String(n).padStart(2, '0');
 
 export const today = (now = Date.now()) => new Date(now + IST).toISOString().slice(0, 10);
 export const hourNow = (now = Date.now()) => new Date(now + IST).getUTCHours();
-const nowSerial = () => (Date.now() + IST - EPOCH) / 864e5;
+export const nowSerial = () => (Date.now() + IST - EPOCH) / 864e5;
 
-function parts(s) {
+export function parts(s) {
   const m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (!m) return null;
   const d = new Date(Date.UTC(+m[1], m[2] - 1, +m[3]));
@@ -55,36 +57,39 @@ export function cleanPhone(p, cc) {
 
 /* ---------------- new sheet ---------------- */
 const cell = (v, extra) => ({ userEnteredValue: typeof v === 'number' ? { numberValue: v } : { stringValue: String(v) }, ...extra });
-const rowOf = (values, extra) => ({ values: values.map((v) => cell(v, extra)) });
+export const rowOf = (values, extra) => ({ values: values.map((v) => cell(v, extra)) });
 /** Writes values and leaves the look of the cells alone. An empty value clears the cell. Text can never run as a formula. */
-const cells = (sheetId, row, columnIndex, values) => ({ updateCells: {
+export const cells = (sheetId, row, columnIndex, values) => ({ updateCells: {
   start: { sheetId, rowIndex: row - 1, columnIndex }, fields: 'userEnteredValue',
   rows: values.map((r) => ({ values: r.map((v) => (v === '' ? {} : cell(v))) })),
 } });
-const BOLD = { userEnteredFormat: { textFormat: { bold: true } } };
+export const BOLD = { userEnteredFormat: { textFormat: { bold: true } } };
 const ROWS = 1000;
+const white = { red: 1, green: 1, blue: 1 };
+export const HEAD = { userEnteredFormat: { backgroundColor: { red: 1, green: 0.353, blue: 0.212 }, textFormat: { bold: true, foregroundColor: white } } };
+export const TEXT = { numberFormat: { type: 'TEXT' } }, DATE = { numberFormat: { type: 'DATE', pattern: 'dd mmm yyyy' } };
+export const tabDoc = (sheetId, title, columnCount, rowData, widths) => ({
+  properties: { sheetId, title, gridProperties: { rowCount: ROWS, columnCount, frozenRowCount: 1 } },
+  data: [{ startRow: 0, startColumn: 0, rowData, columnMetadata: widths.map((pixelSize) => ({ pixelSize })) }],
+});
+/** The Clients tab: heading, then empty rows that already show phone numbers and dates correctly. */
+export function clientsTab(headers, formats) {
+  const blankRow = { values: headers.map((_, i) => (formats[i] ? { userEnteredFormat: formats[i] } : {})) };
+  return tabDoc(1, 'Clients', headers.length, [rowOf(headers, HEAD), ...Array(ROWS - 1).fill(blankRow)], [110, 180, 130]);
+}
+export const CLIENT_FORMATS = { 2: TEXT, 6: DATE, 7: DATE, 9: DATE, 11: DATE, 12: DATE };
 
 /** A ready-made spreadsheet with the same three tabs and look as the original. */
 export function newSheetDoc({ gym, owner, whatsapp, email }) {
-  const white = { red: 1, green: 1, blue: 1 };
-  const head = { userEnteredFormat: { backgroundColor: { red: 1, green: 0.353, blue: 0.212 }, textFormat: { bold: true, foregroundColor: white } } };
-  const text = { numberFormat: { type: 'TEXT' } };
-  const date = { numberFormat: { type: 'DATE', pattern: 'dd mmm yyyy' } };
-  const formats = { 2: text, 6: date, 7: date, 9: date, 11: date, 12: date };
-  const blankRow = { values: HEADERS.map((_, i) => (formats[i] ? { userEnteredFormat: formats[i] } : {})) };
   const settings = [['Gym name', gym], ['Owner name', owner || 'Owner'], ['Owner WhatsApp (with country code)', whatsapp],
     ['Owner email (daily report)', email], ['Country code', '91'], ['Currency symbol', '₹'],
     ['Remind days before expiry', '3'], ['Daily report hour (0-23)', '7']];
-  const tab = (sheetId, title, columnCount, rowData, widths) => ({
-    properties: { sheetId, title, gridProperties: { rowCount: ROWS, columnCount, frozenRowCount: 1 } },
-    data: [{ startRow: 0, startColumn: 0, rowData, columnMetadata: widths.map((pixelSize) => ({ pixelSize })) }],
-  });
   return {
     properties: { title: gym + ' · GymOS', timeZone: 'Asia/Kolkata', locale: 'en_GB' },
     sheets: [
-      tab(1, 'Clients', HEADERS.length, [rowOf(HEADERS, head), ...Array(ROWS - 1).fill(blankRow)], [110, 180, 130]),
-      tab(2, 'Settings', 2, [rowOf(['Setting', 'Value'], BOLD), ...settings.map((r) => rowOf(r))], [280, 260]),
-      tab(3, 'Plans', 3, [rowOf(['Plan name', 'Months', 'Price'], BOLD), ...DEFAULT_PLANS.map((r) => rowOf(r))], [160, 90, 90]),
+      clientsTab(HEADERS, CLIENT_FORMATS),
+      tabDoc(2, 'Settings', 2, [rowOf(['Setting', 'Value'], BOLD), ...settings.map((r) => rowOf(r))], [280, 260]),
+      tabDoc(3, 'Plans', 3, [rowOf(['Plan name', 'Months', 'Price'], BOLD), ...DEFAULT_PLANS.map((r) => rowOf(r))], [160, 90, 90]),
     ],
   };
 }
@@ -101,7 +106,7 @@ export async function checkExistingSheet(token, id) {
 
 /* ---------------- one gym ---------------- */
 export function readSettings(rows, fallbackEmail) {
-  const s = { gym: 'My Gym', owner: 'Owner', ownerPhone: '', ownerEmail: '', cc: '91', cur: '₹', remindDays: 3, reportHour: 7 };
+  const s = { gym: 'My Gym', owner: 'Owner', ownerPhone: '', ownerEmail: '', cc: '91', cur: '₹', remindDays: 3, reportHour: 7, type: 'gym', lowSessions: 2, cancelHours: 12 };
   for (const r of rows) {
     const k = SETTING_KEYS[String(r[0] ?? '').trim()];
     if (k && String(r[1] ?? '').trim() !== '') s[k] = String(r[1]).trim();
@@ -113,6 +118,9 @@ export function readSettings(rows, fallbackEmail) {
   s.remindDays = Number(s.remindDays) || 3;
   const h = Math.floor(Number(s.reportHour));
   s.reportHour = h >= 0 && h <= 23 ? h : 7;
+  s.type = s.type.toLowerCase() === 'trainer' ? 'trainer' : 'gym';
+  s.lowSessions = whole(s.lowSessions, 1, 20) ?? 2;
+  s.cancelHours = whole(s.cancelHours, 0, 72) ?? 12;
   return s;
 }
 function readPlans(rows) {
@@ -120,8 +128,8 @@ function readPlans(rows) {
     .map((r) => ({ name: String(r[0]).trim(), months: Number(r[1]) || 1, price: Number(r[2]) || 0 }));
   return plans.length ? plans : DEFAULT_PLANS.map(([name, months, price]) => ({ name, months, price }));
 }
-const str = (v) => String(v ?? '');
-function readClient(r) {
+export const str = (v) => String(v ?? '');
+export function readClient(r) {
   return {
     id: str(r[0]), name: str(r[1]), phone: str(r[2]).replace(/\D/g, ''), plan: str(r[3]),
     months: Number(r[4]) || 0, amount: Number(r[5]) || 0, start: fromCell(r[6]), expiry: fromCell(r[7]),
@@ -130,9 +138,9 @@ function readClient(r) {
 }
 
 /* ---------------- owner's settings and plans ---------------- */
-const whole = (v, min, max) => { const n = Number(v); return String(v).trim() !== '' && Number.isInteger(n) && n >= min && n <= max ? n : null; };
+export const whole = (v, min, max) => { const n = Number(v); return String(v).trim() !== '' && Number.isInteger(n) && n >= min && n <= max ? n : null; };
 /** What the app may change, and the rule for each. Returns the value to put in the sheet. */
-const RULES = {
+export const RULES = {
   gym: (v) => need(str(v).trim().slice(0, 80), 'Please enter your gym name.'),
   owner: (v) => need(str(v).trim().slice(0, 80), 'Please enter your name.'),
   ownerPhone: (v, s) => { const p = cleanPhone(v, s.cc); return need(p.length >= 10 && p.length <= 15 && p, 'Please enter a valid WhatsApp number.'); },
@@ -140,11 +148,11 @@ const RULES = {
   remindDays: (v) => need(whole(v, 1, 30), 'Reminder days must be from 1 to 30.'),
   reportHour: (v) => { const h = whole(v, 0, 23); if (h === null) throw new AppError('Please pick an hour.'); return h; },
 };
-function need(v, message) { if (!v) throw new AppError(message); return v; }
+export function need(v, message) { if (!v) throw new AppError(message); return v; }
 const CHANGED = 'This was changed somewhere else meanwhile. Check the new value and try again.';
 export const MAX_PLANS = 12;
 
-function cleanPlans(list) {
+export function cleanPlans(list) {
   if (!Array.isArray(list) || !list.length) throw new AppError('Keep at least one plan.');
   if (list.length > MAX_PLANS) throw new AppError(`You can have up to ${MAX_PLANS} plans.`);
   const plans = list.map((p) => {
@@ -164,29 +172,48 @@ export class GymSheet {
   /** `info` is the tab list from an earlier visit. It rarely changes, so remembering it saves a trip to Google. */
   constructor(token, id, email, info) { this.t = token; this.id = id; this.email = email; this.info = info; }
 
+  /* What a trainer's sheet does differently is changed in trainer.js. */
+  lastColumn = 'M';
+  otherTabs = { Settings: 'C', Plans: 'C' };
+  rules = RULES;
+  planHead = ['Plan name', 'Months', 'Price'];
+  planRow(p) { return [p.name, p.months, p.price]; }
+  readPlans(rows) { return readPlans(rows); }
+  cleanPlans(list) { return cleanPlans(list); }
+  readClient(r) { return readClient(r); }
+  /** Values for the columns after M: for a new or edited client, and for a renewed one. */
+  extraFor() { return []; }
+  extraOnRenew() { return []; }
+  /** Members to remind today, and whether this morning is worth an alert. */
+  due() { return needReminder(this.data()); }
+  alertToday() { return this.due().length > 0; }
+
   async load() {
     // The whole Settings/Plans tabs may be missing in an owner's own sheet, so check the tab list first.
     this.info = this.info || await sheetInfo(this.t, this.id);
     const tabs = this.info.sheets.map((s) => s.properties.title);
     if (!tabs.includes('Clients')) throw new AppError('The "Clients" tab is missing from your Google Sheet.', 'sheet_missing');
-    const extra = ['Settings', 'Plans'].filter((t) => tabs.includes(t));
-    const [clients, ...rest] = await readRanges(this.t, this.id, ['Clients!A2:M', ...extra.map((t) => t + '!A2:C')]);
+    const extra = Object.keys(this.otherTabs).filter((t) => tabs.includes(t));
+    const [clients, ...rest] = await readRanges(this.t, this.id, ['Clients!A2:' + this.lastColumn, ...extra.map((t) => t + '!A2:' + this.otherTabs[t])]);
     const get = (t) => (extra.includes(t) ? rest[extra.indexOf(t)] : []);
     this.rows = clients;
+    this.read(get);
     this.settingRows = get('Settings');
     this.planRows = get('Plans');
     this.settings = readSettings(this.settingRows, this.email);
-    this.plans = readPlans(this.planRows);
+    this.plans = this.readPlans(this.planRows);
     return this;
   }
+  /** Takes any other tabs a kind of business keeps. */
+  read() {}
   data() {
     const s = this.settings;
     return {
-      settings: { gym: s.gym, owner: s.owner, ownerPhone: s.ownerPhone, ownerEmail: s.ownerEmail, cc: s.cc, cur: s.cur, remindDays: s.remindDays, reportHour: s.reportHour, hasEmail: !!s.ownerEmail, live: true },
+      settings: { gym: s.gym, owner: s.owner, ownerPhone: s.ownerPhone, ownerEmail: s.ownerEmail, cc: s.cc, cur: s.cur, remindDays: s.remindDays, reportHour: s.reportHour, hasEmail: !!s.ownerEmail, live: true, type: s.type },
       plans: this.plans, clients: this.clients(), today: today(),
     };
   }
-  clients() { return this.rows.map(readClient).filter((c) => c.id && c.name); }
+  clients() { return this.rows.map((r) => this.readClient(r)).filter((c) => c.id && c.name); }
   plan(name) { return this.plans.find((p) => p.name === name) || this.plans[0]; }
   row(id) {
     const i = id ? this.rows.findIndex((r) => str(r[0]) === String(id)) : -1;
@@ -199,26 +226,34 @@ export class GymSheet {
     values.forEach((v, i) => { this.rows[row - 2][from.charCodeAt(0) - 65 + i] = v; });
   }
 
+  /** Writes up to the Notes column (K), and in the same go any columns that come after M. L and M are kept as they are. */
+  writeWith(row, from, values, extra) {
+    if (!extra.length) return this.write(row, from, 'K', values);
+    const now = this.rows[row - 2];
+    return this.write(row, from, this.lastColumn, [...values, now[11] ?? '', now[12] ?? '', ...extra]);
+  }
+
   async saveClient(f) {
     f = f || {};
     const name = str(f.name).trim();
     const phone = cleanPhone(f.phone, this.settings.cc);
     if (!name) throw new AppError('Please enter the client name.');
     if (phone.length < 10) throw new AppError('Please enter a valid phone number.');
-    let plan = this.plan(f.plan);
+    let plan = this.plan(f.plan), now = null;
     if (f.id) {
       // Staying on the same plan keeps the months it was sold with, even if that plan has since changed or gone.
-      const now = readClient(this.rows[this.row(f.id) - 2]);
+      now = this.readClient(this.rows[this.row(f.id) - 2]);
       if (now.months && now.plan === f.plan) plan = { ...plan, name: now.plan, months: now.months };
     }
     const start = parts(f.start) ? f.start : today();
     const amount = f.amount === '' || f.amount == null ? plan.price : Number(f.amount) || 0;
     const paid = f.payment === 'Paid';
     const body = [name, phone, plan.name, plan.months, amount, toSerial(start), toSerial(addMonths(start, plan.months)), paid ? 'Paid' : 'Pending'];
+    const extra = this.extraFor(f, plan, start, now);
     if (f.id) {
       const row = this.row(f.id);
       const paidOn = paid ? this.rows[row - 2][9] || nowSerial() : '';
-      await this.write(row, 'B', 'K', [...body, paidOn, str(f.notes)]);
+      await this.writeWith(row, 'B', [...body, paidOn, str(f.notes)], extra);
     } else {
       const used = new Set(this.rows.map((r) => str(r[0])));
       // The app shows a new member before the save finishes, so it picks the ID. Anything odd or taken is replaced.
@@ -226,24 +261,24 @@ export class GymSheet {
       const twin = id && this.clients().find((c) => c.id === id);
       if (twin && twin.name === name && twin.phone === phone) return this.data(); // already saved, only the answer was lost
       if (!id || used.has(id)) do id = 'M' + today().slice(2).replace(/-/g, '') + '-' + Math.floor(1000 + Math.random() * 9000); while (used.has(id));
-      const made = [id, ...body, paid ? nowSerial() : '', str(f.notes), nowSerial(), ''];
-      await appendRow(this.t, this.id, 'Clients!A1:M1', made);
+      const made = [id, ...body, paid ? nowSerial() : '', str(f.notes), nowSerial(), '', ...extra];
+      await appendRow(this.t, this.id, `Clients!A1:${this.lastColumn}1`, made);
       this.rows.push(made);
     }
     return this.data();
   }
   async markPaid(id) { await this.write(this.row(id), 'I', 'J', ['Paid', nowSerial()]); return this.data(); }
   /** The new period starts the day after the old one ends, or today if it already ended. */
-  async renewClient(id, planName, startStr, payment) {
+  async renewClient(id, planName, startStr, payment, carry) {
     const row = this.row(id);
-    const c = readClient(this.rows[row - 2]);
+    const c = this.readClient(this.rows[row - 2]);
     const plan = this.plan(planName || c.plan);
     const next = c.expiry ? addDays(c.expiry, 1) : '';
     const start = parts(startStr) ? startStr : next > today() ? next : today();
     const paid = payment === 'Paid';
     const note = (c.notes ? c.notes + ' | ' : '') + 'Renewed ' + today() + ' (' + plan.name + ')';
-    await this.write(row, 'D', 'K', [plan.name, plan.months, plan.price, toSerial(start), toSerial(addMonths(start, plan.months)),
-      paid ? 'Paid' : 'Pending', paid ? nowSerial() : '', note]);
+    await this.writeWith(row, 'D', [plan.name, plan.months, plan.price, toSerial(start), toSerial(addMonths(start, plan.months)),
+      paid ? 'Paid' : 'Pending', paid ? nowSerial() : '', note], this.extraOnRenew(c, plan, carry));
     return this.data();
   }
   async deleteClient(id) {
@@ -271,20 +306,20 @@ export class GymSheet {
   /** `changes` is { key: { from, to } }. `from` is what the owner saw, so a newer change is never overwritten unseen. */
   async saveSettings(changes) {
     const keys = Object.keys(Object(changes));
-    if (!keys.length || keys.some((k) => !Object.hasOwn(RULES, k))) throw new AppError('Nothing to change.');
+    if (!keys.length || keys.some((k) => !Object.hasOwn(this.rules, k))) throw new AppError('Nothing to change.');
     const next = {};
     for (const k of keys) {
       const { from, to } = Object(changes[k]);
-      next[k] = RULES[k](to, this.settings);
+      next[k] = this.rules[k](to, this.settings);
       if (str(from) !== str(this.settings[k]) && str(next[k]) !== str(this.settings[k])) throw new AppError(CHANGED, 'changed');
     }
     const requests = [];
     const sheetId = await this.tabFor('Settings', ['Setting', 'Value'], requests);
     const rows = this.settingRows.map((r) => [...r]);
     for (const k of keys) {
-      const label = Object.keys(SETTING_KEYS).find((l) => SETTING_KEYS[l] === k);
-      let i = rows.findLastIndex((r) => str(r[0]).trim() === label);
-      if (i < 0) i = rows.push([label]) - 1;
+      let i = rows.findLastIndex((r) => SETTING_KEYS[str(r[0]).trim()] === k);
+      if (i < 0) i = rows.push([Object.keys(SETTING_KEYS).find((l) => SETTING_KEYS[l] === k)]) - 1;
+      const label = str(rows[i][0]).trim();
       rows[i][1] = next[k];
       requests.push(cells(sheetId, i + 2, 0, [[label, next[k]]]));
     }
@@ -301,14 +336,14 @@ export class GymSheet {
    * A renamed plan is renamed on its members too. Members keep their own amount and end date.
    */
   async savePlans(list, seen) {
-    const plans = cleanPlans(list);
+    const plans = this.cleanPlans(list);
     if (JSON.stringify(seen) !== JSON.stringify(this.plans)) throw new AppError(CHANGED, 'changed');
     const names = new Map();
     list.forEach((p, i) => { const old = this.plans[p.was]; if (old && old.name !== plans[i].name) names.set(old.name, plans[i].name); });
     const requests = [];
-    const sheetId = await this.tabFor('Plans', ['Plan name', 'Months', 'Price'], requests);
-    const rows = plans.map((p) => [p.name, p.months, p.price]);
-    const blank = Array(Math.max(0, this.planRows.length - rows.length)).fill(['', '', '']);
+    const sheetId = await this.tabFor('Plans', this.planHead, requests);
+    const rows = plans.map((p) => this.planRow(p));
+    const blank = Array(Math.max(0, this.planRows.length - rows.length)).fill(this.planHead.map(() => ''));
     requests.push(cells(sheetId, 2, 0, [...rows, ...blank]));
     const moved = this.rows.map((r, i) => [i, names.get(str(r[3]).trim())]).filter(([, name]) => name);
     if (moved.length) {

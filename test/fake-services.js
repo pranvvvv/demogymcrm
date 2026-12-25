@@ -85,6 +85,7 @@ export function fakeServices() {
           byId(d.sheetId).rows.splice(d.startIndex, d.endIndex - d.startIndex);
         } else if (q.addSheet) s.tabs[q.addSheet.properties.title] = { id: q.addSheet.properties.sheetId, rows: [] };
         else if (q.updateSpreadsheetProperties) s.title = q.updateSpreadsheetProperties.properties.title;
+        else if (q.appendCells) for (const r of q.appendCells.rows) byId(q.appendCells.sheetId).rows.push(r.values.map(cellOf));
         else if (q.updateCells) {
           const { start, rows } = q.updateCells, tab = byId(start.sheetId);
           rows.forEach((r, i) => { const row = tab.rows[start.rowIndex + i] ??= []; r.values.forEach((c, j) => { row[start.columnIndex + j] = cellOf(c); }); });

@@ -139,7 +139,7 @@ async function api(request, env, url, note) {
     note.code = out.code;
     return json(out, out.ok ? 200 : out.code === 'signed_out' ? 401 : out.code === 'plan_needed' ? 402 : 400);
   };
-  if (path === '/api/setup') return run('setup', { gym: body.gym, whatsapp: body.whatsapp, replace: body.replace === true });
+  if (path === '/api/setup') return run('setup', { gym: body.gym, whatsapp: body.whatsapp, type: body.type === 'trainer' ? 'trainer' : 'gym', replace: body.replace === true });
   if (path === '/api/use-sheet') return run('useSheet', body.id);
   if (path === '/api/picker-token') return run('pickerToken');
   if (path === '/api/push-key') return run('pushKey');

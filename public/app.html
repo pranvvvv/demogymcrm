@@ -159,6 +159,40 @@ button.plan::after{content:"";position:absolute;right:10px;top:10px;width:22px;h
 .summary b{font-family:var(--head);font-stretch:112%;font-size:24px;display:block;line-height:1.1}
 .summary span{font-size:13px;opacity:.75}
 
+/* trainer: days and time of a client, today's sessions, the week and the pack as a punch card */
+.pick{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;padding:8px 10px}
+.pick button{border:0;background:var(--card2);border-radius:12px;height:42px;padding:0;font-weight:700;font-size:14px;color:var(--mute)}
+.pick [aria-pressed=true]{background:linear-gradient(#f2532c,#dd3f17);color:#fff;box-shadow:inset 0 1px 0 #ffffff66}
+.line-top{border-top:1px solid var(--line)}.half .cell.up>i{display:block;line-height:28px;font-weight:600}
+.tm{flex:none;width:54px;height:46px;border:0;border-radius:14px;padding:0;background:var(--card2);color:var(--mute);font-size:11.5px;line-height:1.2;font-weight:600}
+.tm b{display:block;font:800 17px/1.1 var(--head);font-stretch:104%;color:var(--ink)}
+.is-done .tm{background:light-dark(#dfe5ff,#1e2644);color:var(--blue)}.is-done .tm b{color:var(--blue)}
+.is-cancelled .tm b,.is-cancelled .who b{text-decoration:line-through;opacity:.6}
+.list .slot+.slot::before{left:66px}.sheet .list .row+.row::before{left:0}
+.trainer button.who{background:none;border:0;padding:0;text-align:left;min-height:44px}
+.who .warn{color:var(--red);font-weight:600}
+.slot .btn{flex:none}
+.facts strong{color:#fff}
+.week{margin-top:16px;padding:10px 12px 14px}
+.week-top{display:flex;align-items:center;justify-content:space-between;margin:0 -4px 6px}.week-top .x{margin:0}
+.days{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.days button{border:0;background:none;border-radius:16px;padding:8px 0 6px;min-height:76px;display:grid;justify-items:center;align-content:start;gap:3px}
+.days span{font-size:12px;color:var(--mute)}.days b{font:800 19px/1.2 var(--head);font-stretch:106%}.days em{font-style:normal;font-size:12px;font-weight:600;line-height:18px;color:var(--mute)}
+.days .now b{color:var(--hot2)}
+.days [aria-pressed=true]{background:linear-gradient(#f2532c,#dd3f17);box-shadow:inset 0 1px 0 #ffffff66,0 3px 0 #a52a0b}.days button[aria-pressed=true] *{color:#fff}
+.punch-top{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-top:18px}.punch-top b{font:800 18px/1.2 var(--head);font-stretch:112%}.punch-top span{font-size:14px;color:var(--mute)}
+.punch{display:grid;grid-template-columns:repeat(12,1fr);gap:5px;margin-top:10px;max-width:420px}
+.punch i{aspect-ratio:1;border-radius:50%;background:var(--card2);box-shadow:inset 0 1px 3px #0000004d}
+.punch .on,.punch .miss,.punch .extra{background:radial-gradient(circle,#26262b 22%,#0000 25%),radial-gradient(circle at 34% 24%,#ff8a68,#f2522b 45%,#b52f0d);box-shadow:0 2px 0 #8e240a}
+.punch .miss{background:radial-gradient(circle,var(--bg) 22%,#0000 25%),light-dark(#a9a7a2,#6b6b75);box-shadow:0 2px 0 light-dark(#85837e,#3c3c44)}
+.punch .extra{outline:2px solid var(--red);outline-offset:1px}
+.punch-top+.bar.solo{margin:10px 0 0}
+.sub-h{font-size:17px;font-weight:800;margin:24px 0 2px}
+.line{display:block;width:100%;margin:4px 0 2px}.line polyline{fill:none;stroke:var(--hot);stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round}.line circle{fill:var(--hot);stroke:var(--bg);stroke-width:2}
+.kinds{display:grid;grid-template-columns:1fr 1fr;gap:8px}.kinds .plan b{padding-right:24px}
+@media(max-width:374px){.trainer .mini-plans{grid-template-columns:1fr 1fr}.slot .btn.sm{padding:0 10px;font-size:13px;gap:5px}.slot .btn svg{width:15px;height:15px}}
+.pop pre.rep{margin:0;background:var(--card)}
+
 /* report */
 .bar.solo{grid-template-columns:1fr;margin:0 0 16px}
 .bars{display:grid;gap:12px;margin:6px 0 4px}

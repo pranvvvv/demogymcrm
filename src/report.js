@@ -2,6 +2,7 @@
 import { AppError } from './google.js';
 import { reportCounts } from './gym.js';
 import { log } from './log.js';
+import { trainerCounts } from './trainer.js';
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 export const nice = (s) => { const [y, m, d] = s.split('-').map(Number); return d + ' ' + MON[m - 1] + ' ' + y; };
@@ -9,7 +10,8 @@ const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '
 
 export function reportEmail(data, access, appUrl) {
   const s = data.settings;
-  const n = reportCounts(data);
+  const trainer = s.type === 'trainer', n = trainer ? trainerCounts(data) : reportCounts(data);
+  const who = trainer ? 'client' : 'member', soon = trainer ? 'Ending soon' : `Ending in ${s.remindDays} days`;
   const due = s.cur + n.due.toLocaleString('en-IN');
   const trial = access.status === 'trial' && access.daysLeft <= 3
     ? `Your free trial ends in ${access.daysLeft} day${access.daysLeft === 1 ? '' : 's'}. Pick a plan in the app to keep going.` : '';
@@ -17,16 +19,16 @@ export function reportEmail(data, access, appUrl) {
   const link = appUrl + '/app#report';
   return {
     subject: `${s.gym} · ${nice(data.today)} · ${n.active} active, ${n.soon} ending soon, ${n.pending} unpaid`.replace(/[\r\n]+/g, ' '),
-    text: [`${s.gym} · Daily report`, nice(data.today), '', 'Active members: ' + n.active, `Ending in ${s.remindDays} days: ${n.soon}`,
+    text: [`${s.gym} · Daily report`, nice(data.today), '', ...(trainer ? ['Sessions today: ' + n.today] : []), `Active ${who}s: ` + n.active, `${soon}: ${n.soon}`,
       'Expired: ' + n.expired, `Payment pending: ${n.pending} (${due})`, '', 'Full report and WhatsApp reminders: ' + link, ...(trial ? ['', trial] : [])].join('\n'),
     html: `<div style="font-family:Arial,Helvetica,sans-serif;max-width:620px;margin:auto;color:#111">
 <div style="background:#c93a17;color:#fff;padding:22px 24px;border-radius:16px"><div style="font-size:14px">${esc(s.gym)} · Daily report</div>
 <div style="font-size:26px;font-weight:800;margin-top:4px">${esc(nice(data.today))}</div>
-<table style="width:100%;margin-top:14px;color:#fff;font-size:13px"><tr>${stat('Active', n.active)}${stat(`Ending in ${s.remindDays} days`, n.soon)}${stat('Expired', n.expired)}${stat('Unpaid', n.pending)}</tr></table></div>
-<p style="font-size:16px">Payment pending: <b>${esc(due)}</b></p>
+<table style="width:100%;margin-top:14px;color:#fff;font-size:13px"><tr>${stat('Active', n.active)}${stat(soon, n.soon)}${stat('Expired', n.expired)}${stat('Unpaid', n.pending)}</tr></table></div>
+${trainer ? `<p style="font-size:16px">Sessions today: <b>${n.today}</b></p>` : ''}<p style="font-size:16px">Payment pending: <b>${esc(due)}</b></p>
 <p style="margin:18px 0"><a href="${esc(link)}" style="background:#111;color:#fff;padding:12px 18px;border-radius:999px;text-decoration:none;font-weight:700">Open report and send reminders</a></p>
 ${trial ? `<p>${esc(trial)}</p>` : ''}
-<p style="color:#666;font-size:12px;margin-top:24px">Member names and numbers are not in this email. They stay in your Google Sheet.</p></div>`,
+<p style="color:#666;font-size:12px;margin-top:24px">${trainer ? 'Client' : 'Member'} names and numbers are not in this email. They stay in your Google Sheet.</p></div>`,
   };
 }
 
