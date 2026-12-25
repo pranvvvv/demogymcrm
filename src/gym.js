@@ -366,15 +366,3 @@ export function needReminder({ clients, today: t, settings }) {
   return clients.filter((c) => c.expiry && c.expiry >= t && t >= addDays(c.expiry, -settings.remindDays) &&
     !(c.reminded && c.reminded >= addDays(c.expiry, -settings.remindDays)));
 }
-export function reportCounts(data) {
-  const t = parts(data.today).getTime();
-  const days = (c) => (parts(c.expiry) ? Math.round((parts(c.expiry).getTime() - t) / 864e5) : -9999);
-  const pending = data.clients.filter((c) => c.payment !== 'Paid');
-  return {
-    active: data.clients.filter((c) => days(c) >= 0).length,
-    soon: data.clients.filter((c) => days(c) >= 0 && days(c) <= data.settings.remindDays).length,
-    expired: data.clients.filter((c) => days(c) < 0).length,
-    pending: pending.length,
-    due: pending.reduce((a, c) => a + c.amount, 0),
-  };
-}

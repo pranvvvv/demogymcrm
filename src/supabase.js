@@ -38,7 +38,7 @@ export async function getAccount(env, userId) {
   const p = rows && rows[0];
   if (!p) return null;
   const one = (v) => (Array.isArray(v) ? v[0] : v) || {};
-  return { id: p.id, email: p.email, name: p.name, gym: p.gym_name, whatsapp: p.whatsapp, google: one(p.google_connections), sub: one(p.subscriptions) };
+  return { id: p.id, email: p.email, name: p.name, gym: p.gym_name, whatsapp: p.whatsapp, kind: p.kind, google: one(p.google_connections), sub: one(p.subscriptions) };
 }
 
 export const updateProfile = (env, userId, patch) =>
@@ -55,3 +55,16 @@ export async function dueReports(env, today, hour, limit) {
     '&or=(last_report_date.is.null,last_report_date.lt.' + today + ')' +
     '&order=updated_at.asc&limit=' + limit);
 }
+
+const DAY = 864e5, stamp = (t) => q(new Date(t).toISOString());
+/** Unpaid accounts whose trial ends within `days` and who have not been told, or whose trial ended in the last two days. */
+export async function trialsToMail(env, days, limit, now = Date.now()) {
+  const list = async (mail, from, to, told) => (await sb(env, 'GET', '/rest/v1/subscriptions?select=user_id,trial_ends_at,profiles(email,gym_name,kind)&paid_until=is.null' +
+    '&trial_ends_at=gt.' + stamp(from) + '&trial_ends_at=lte.' + stamp(to) + told + '&order=trial_ends_at.asc&limit=' + limit)).map((r) => ({ ...r, mail }));
+  return [
+    ...await list('soon', now, now + days * DAY, '&trial_mail=is.null'),
+    ...await list('ended', now - 2 * DAY, now, '&or=(trial_mail.is.null,trial_mail.eq.soon)'),
+  ];
+}
+export const markTrialMail = (env, userId, trial_mail) =>
+  sb(env, 'PATCH', '/rest/v1/subscriptions?user_id=eq.' + q(userId), { body: { trial_mail }, prefer: 'return=minimal' });

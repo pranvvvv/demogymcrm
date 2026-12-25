@@ -5,16 +5,16 @@
  *   /auth/google    sign in with Google and allow Sheets, in one step
  *   /api/*          account, sheet setup and gym actions
  *   /api/health     used after each deploy to decide whether to roll back
- *   cron            morning alerts, report emails and WhatsApp test reminders
+ *   cron            morning alerts, trial emails and WhatsApp test reminders
  * Settings are listed in SAAS-SETUP.md.
  */
 import { b64url, hex, open, randomToken, seal, sha256 } from './crypto.js';
 import { authUrl, exchangeCode, hasSheetAccess } from './google.js';
 import { hourNow, today } from './gym.js';
 import { log, logError } from './log.js';
-import { PLANS, TRIAL_DAYS, accessOf } from './plans.js';
-import { canEmail } from './report.js';
-import { dueReports, ensureAccount, getAccount, signInWithGoogle, updateGoogle } from './supabase.js';
+import { PLANS, TRIAL_DAYS, TRIAL_WARN_DAYS, accessOf, plansFor } from './plans.js';
+import { canEmail, sendEmail, trialEmail } from './report.js';
+import { dueReports, ensureAccount, getAccount, markTrialMail, signInWithGoogle, trialsToMail, updateGoogle } from './supabase.js';
 
 export { Gym } from './gym-object.js';
 
@@ -120,9 +120,8 @@ async function api(request, env, url, note) {
     return json({ ok: true, data: {
       name: a.name, email: a.email, gym: a.gym, whatsapp: a.whatsapp,
       googleOk: !!a.google.refresh_token_enc, sheetUrl: id ? 'https://docs.google.com/spreadsheets/d/' + id + '/edit' : null,
-      access: accessOf(a.sub), plans: PLANS,
+      access: accessOf(a.sub), plans: plansFor(a.kind), warnDays: TRIAL_WARN_DAYS,
       billing: false, // turns on when Razorpay is connected
-      email_reports: canEmail(env),
       picker: env.GOOGLE_API_KEY && env.GOOGLE_APP_ID ? { key: env.GOOGLE_API_KEY, appId: env.GOOGLE_APP_ID } : null,
     } });
   }
@@ -147,7 +146,6 @@ async function api(request, env, url, note) {
   if (path === '/api/push-off') return run('pushOff', body.endpoint);
   if (path === '/api') {
     note.action = String(body.action).slice(0, 30);
-    if (body.action === 'sendReportNow') return run('report', url.origin);
     const once = request.headers.get('idempotency-key') || '';
     return run('action', String(body.action), Array.isArray(body.args) ? body.args : [], /^[\w-]{16,64}$/.test(once) ? once : undefined);
   }
@@ -180,6 +178,19 @@ async function mornings(env) {
   }));
 }
 
+/** Tells owners by email that their free trial is ending, then that it has ended. Never at night. */
+async function trialMails(env, at) {
+  const hour = hourNow(at);
+  if (!ready(env) || !env.APP_URL || !canEmail(env) || hour < 8 || hour >= 21) return;
+  for (const t of await trialsToMail(env, TRIAL_WARN_DAYS, 20)) {
+    try {
+      await sendEmail(env, t.profiles.email, trialEmail(t.mail, t.profiles, t.trial_ends_at, env.APP_URL.replace(/\/$/, '')), `trial-${t.mail}-${t.user_id}`);
+      await markTrialMail(env, t.user_id, t.mail);
+      log('trial_email_sent', { mail: t.mail });
+    } catch (err) { logError('trial_email_failed', err); } // tried again in ten minutes
+  }
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -202,5 +213,5 @@ export default {
     }
     return env.ASSETS.fetch(request);
   },
-  async scheduled(_event, env, ctx) { ctx.waitUntil(mornings(env)); },
+  async scheduled(event, env, ctx) { ctx.waitUntil(mornings(env)); ctx.waitUntil(trialMails(env, event.scheduledTime)); },
 };

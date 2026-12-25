@@ -181,10 +181,3 @@ export class TrainerSheet extends GymSheet {
     return this.data();
   }
 }
-
-/** Totals for the morning email. */
-export function trainerCounts(d) {
-  const all = d.clients.map((c) => ({ ...c, ...standing(c, d.sessions, d.today, d.settings) })), pending = all.filter((c) => c.payment !== 'Paid');
-  return { active: all.filter((c) => c.st !== 'over').length, soon: all.filter((c) => c.st === 'soon').length, expired: all.filter((c) => c.st === 'over').length,
-    pending: pending.length, due: pending.reduce((a, c) => a + c.amount, 0), today: schedule(d, d.today, d.today).filter((s) => s.status === 'Planned').length };
-}

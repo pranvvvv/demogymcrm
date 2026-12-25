@@ -10,7 +10,7 @@ import { checkExistingSheet, cleanPhone, newSheetDoc, today } from './gym.js';
 import { log, logError } from './log.js';
 import { accessOf } from './plans.js';
 import { checkEndpoint, newPushKeys, sendPush } from './push.js';
-import { canEmail, nice, reportEmail, sendEmail } from './report.js';
+import { nice } from './report.js';
 import { open } from './crypto.js';
 import { getAccount, updateGoogle, updateProfile } from './supabase.js';
 import { newTrainerDoc, openAnySheet } from './trainer.js';
@@ -25,7 +25,6 @@ export class Gym extends DurableObject {
   known = null; // { account, until }
   key = null; // { sealed, token, until }
   tabs = null; // { id, info, until }
-  lastEmail = 0;
 
   /** Every call waits its turn and answers { ok, data } or { ok, error, code }. */
   run(userId, job, args = []) {
@@ -99,10 +98,11 @@ export class Gym extends DurableObject {
     Object.assign(account.google, patch);
   }
 
-  /** The sheet decides. The account keeps a copy of the report hour, and of the names and number it was set up with. */
+  /** The sheet decides. The account keeps a copy of the report hour, of the names and number it was set up with, and of whether it is a gym or a trainer. */
   async matchAccount(account, s) {
     if (s.reportHour !== account.google.report_hour) await this.saveGoogle(account, { report_hour: s.reportHour });
-    const want = { gym: ['gym_name', s.gym], name: ['name', s.owner === 'Owner' ? '' : s.owner], whatsapp: ['whatsapp', s.ownerPhone] };
+    const want = { gym: ['gym_name', s.gym], name: ['name', s.owner === 'Owner' ? '' : s.owner], whatsapp: ['whatsapp', s.ownerPhone],
+      kind: ['kind', s.type] };
     const stale = Object.keys(want).filter((k) => want[k][1] && want[k][1] !== account[k]);
     if (!stale.length) return;
     // Already safe in the sheet. If this copy fails, the next visit tries again.
@@ -125,7 +125,7 @@ export class Gym extends DurableObject {
     }
     const made = await createSheet(await this.token(account), (type === 'trainer' ? newTrainerDoc : newSheetDoc)({ gym, owner: account.name, whatsapp: phone, email: account.email }));
     await this.saveGoogle(account, { spreadsheet_id: made.spreadsheetId, report_hour: 7, last_report_date: today() });
-    await updateProfile(this.env, account.id, { gym_name: gym, whatsapp: phone });
+    await updateProfile(this.env, account.id, { gym_name: gym, whatsapp: phone, kind: type });
     return null;
   }
 
@@ -135,7 +135,7 @@ export class Gym extends DurableObject {
     await checkExistingSheet(token, id);
     const { settings } = await openAnySheet(token, id, account.email);
     await this.saveGoogle(account, { spreadsheet_id: id, report_hour: settings.reportHour, last_report_date: today() });
-    await updateProfile(this.env, account.id, { gym_name: settings.gym, whatsapp: settings.ownerPhone });
+    await updateProfile(this.env, account.id, { gym_name: settings.gym, whatsapp: settings.ownerPhone, kind: settings.type });
     return null;
   }
 
@@ -179,27 +179,13 @@ export class Gym extends DurableObject {
     }
   }
 
-  /** The owner's own "Email me now" button. */
-  async report(account, appUrl) {
-    if (Date.now() - this.lastEmail < 6e4) throw new AppError('Report already sent. Try again in a minute.');
-    const sheet = await this.sheet(account);
-    const to = sheet.settings.ownerEmail;
-    await sendEmail(this.env, to, reportEmail(sheet.data(), accessOf(account.sub), appUrl));
-    this.lastEmail = Date.now();
-    return 'Report sent to ' + to;
-  }
-
-  /** Once a day at the owner's hour. The email goes first: if it fails, the whole morning is tried again later. */
+  /** Once a day at the owner's hour: the phone alert and the WhatsApp test reminders. Nothing is emailed. */
   async morning(account, appUrl) {
     const push = await this.ctx.storage.get('push');
     const alerts = push && push.phones.length, numbers = testNumbers(this.env);
-    if (canEmail(this.env) || alerts || numbers.length) {
+    if (alerts || numbers.length) {
       const sheet = await this.sheet(account);
       const data = sheet.data(), due = sheet.due(), worthAlert = sheet.alertToday();
-      if (canEmail(this.env)) {
-        await sendEmail(this.env, sheet.settings.ownerEmail, reportEmail(data, accessOf(account.sub), appUrl));
-        this.lastEmail = Date.now();
-      }
       await this.saveGoogle(account, { last_report_date: today() });
       if (numbers.length && data.settings.type === 'gym') await this.autoRemind(sheet, due, numbers);
       if (alerts && worthAlert) await this.alertPhones(appUrl);

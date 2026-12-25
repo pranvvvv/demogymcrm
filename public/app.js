@@ -66,7 +66,6 @@ const Demo={
   savePlans(list){const d=this.load();
     d.clients.forEach(c=>{const i=d.plans.findIndex(p=>p.name===c.plan),p=i<0?null:list.find(x=>x.was===i);if(p)c.plan=p.name});
     d.plans=list.map(({name,months,price})=>({name,months:Number(months),price:Number(price)}));this.save();return this.out()},
-  sendReportNow(){return 'In your live app this emails the report to you.'}
 };
 const TrainerDemo=trainerDemo(Demo,ymd);
 const DEMO=new URLSearchParams(location.search).has('trainer')?TrainerDemo:Demo;
@@ -82,7 +81,7 @@ function api(path,body,once){
 }
 /* Problems with a one-tap fix open their own screen instead of a message. */
 const GATES=['signed_out','plan_needed','reconnect','sheet_missing','setup'];
-const READS=['getData','sendReportNow'];
+const READS=['getData'];
 function call(fn,...a){
   if(MODE==='api')return api('/api',{action:fn,args:a},READS.includes(fn)?'':newKey()).catch(e=>{if(GATES.includes(e.code))gate(e.code);throw e});
   return new Promise((res,rej)=>{try{res(DEMO[fn](...a))}catch(e){rej(e)}})}
@@ -285,7 +284,7 @@ V.reminders=()=>{
 };
 V.report=()=>{
   const s=stats();const tot=Math.max(1,s.cs.length);const B=[['Active',s.active.length,'#2f56e8'],['Ending soon',s.soon.length,'#ec4a22'],['Expired',s.expired.length,'#c8102e'],['Unpaid',s.pending.length,'#e0a100']];
-  return `<h1>Daily report</h1><p class="sub" style="margin:8px 0 16px">${esc(nice(tdy()))} · ${ME&&ME.email_reports?'emailed to you every morning at '+reportAt():'send it to your WhatsApp in one tap'}</p>
+  return `<h1>Daily report</h1><p class="sub" style="margin:8px 0 16px">${esc(nice(tdy()))} · send it to your WhatsApp in one tap</p>
   <div class="grid two" style="margin-top:0">
     <section class="card"><h2>Members <small>${s.cs.length} total</small></h2>
       <div class="bars">${B.map(b=>'<div class="bar"><span>'+b[0]+'</span><div><i style="width:'+(b[1]/tot*100).toFixed(1)+'%;--c:'+b[2]+'"></i></div><b>'+b[1]+'</b></div>').join('')}</div>
@@ -297,7 +296,6 @@ V.report=()=>{
       <div class="actions">
         ${S.settings.ownerPhone?'<a class="btn wa" target="_blank" rel="noopener" href="'+esc(waUrl(S.settings.ownerPhone,reportText()))+'">'+WA_ICON+'Send to my WhatsApp</a>':'<a class="btn" href="#settings">Add your WhatsApp number</a>'}
         <button class="btn" id="copy" type="button">Copy</button>
-        ${ME&&ME.email_reports?'<button class="btn" id="mail" type="button">Email me now</button>':''}
       </div>
     </section>
   </div>`;
@@ -557,14 +555,13 @@ function bindForm(){
 }
 
 document.addEventListener('click',e=>{
-  const t=e.target.closest('[data-open],[data-act],[data-f],[data-remind],[data-more],#copy,#mail');if(!t)return;
+  const t=e.target.closest('[data-open],[data-act],[data-f],[data-remind],[data-more],#copy');if(!t)return;
   if(t.dataset.remind){const id=t.dataset.remind;const inQueue=!!t.closest('.queue');
     setTimeout(()=>{run('markReminded',[id]).catch(()=>{});if(inQueue)queueNext();else if($('#scrim').classList.contains('on')&&$('#sheet').querySelector('[data-act]')&&!$('#sheet .collect'))member(id)},400);return}
   if(t.dataset.more){const k=t.dataset.more;shown[k]=(shown[k]||PAGE)+PAGE;if(k==='members')$('#mlist').innerHTML=memberList();else if(k==='collect')collect();else{const y=scrollY;render();scrollTo(0,y)}return}
   if(t.dataset.open){member(t.dataset.open);return}
   if(t.dataset.f){filter=t.dataset.f;shown.members=PAGE;document.querySelectorAll('[data-f]').forEach(c=>c.setAttribute('aria-pressed',c===t));slidePill(true);$('#mlist').innerHTML=memberList();return}
   if(t.id==='copy'){navigator.clipboard?.writeText(reportText()).then(()=>toast('Report copied'),()=>toast('Select the text to copy'));return}
-  if(t.id==='mail'){t.disabled=true;call('sendReportNow').then(m=>{toast(String(m));t.disabled=false}).catch(err=>{toast(err.message||'Could not send');t.disabled=false});return}
   const a=t.dataset.act,id=t.dataset.id;
   if(a==='close'){closeSheet();if(t.hash===location.hash)scrollTo(0,0);return}
   if(a==='add'){if(editId){editId='';form=null}addCard();return}
@@ -677,7 +674,22 @@ function accountBar(){
   t.hidden=ME.access.status!=='trial';t.textContent=daysText(ME.access.daysLeft)+' left';
 }
 function planList(){return '<div class="price">'+ME.plans.map(p=>'<div class="plan"><span><b>'+esc(p.name)+'</b><span>'+esc(perMonth(p))+'</span></span><span class="amt">₹'+esc(money(p.price))+'</span></div>').join('')+'</div>'}
-const payNote='<p class="note">Online payment is not open yet. Your members are safe in your Google Sheet.</p>';
+const payNote=()=>'<p class="note">Online payment is not open yet. <a href="/contact" target="_blank" rel="noopener">Contact us</a> to keep using GymOS. Everything you saved stays in your Google Sheet.</p>';
+/* The free trial is about to end: say so once a day. An app left open on the home screen asks again when it comes back to the front. */
+const TOLD='gymos-trial-told';
+function trialNotice(){
+  if(!ME||!ready||gated||document.hidden||ME.access.status!=='trial'||$('#scrim').classList.contains('on'))return;
+  const end=new Date(ME.access.until),n=Math.ceil((end-Date.now())/864e5),day=ymd(new Date());
+  if(n<1){ // it ended while the app was open: the account's answer brings up the plans screen
+    if(Date.now()-(trialNotice.asked||0)>6e4){trialNotice.asked=Date.now();start()}
+    return;
+  }
+  if(n>(ME.warnDays||0))return;
+  try{if(localStorage.getItem(TOLD)===day)return;localStorage.setItem(TOLD,day)}catch(e){if(trialNotice.told)return;trialNotice.told=true}
+  const when=ymd(end)===day?'today':ymd(end)===addDays(day,1)?'tomorrow':'on '+short(ymd(end));
+  openSheet(popTop('Free trial ends '+when)+'<p class="sub" style="margin:0 4px 16px">After that the app locks until you have a plan.</p>'+planList()+(ME.billing?'':payNote())+'<button class="btn hot block" data-act="close">Got it</button>','pop');
+}
+document.addEventListener('visibilitychange',trialNotice);
 const IC={
   home:'<path d="M4 10.5l8-6.5 8 6.5V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z"/>',
   gear:'<path d="M4 7h9M17.5 7H20M4 17h2.5M11 17h9"/><circle cx="15.2" cy="7" r="2.2"/><circle cx="8.8" cy="17" r="2.2"/>',
@@ -700,7 +712,7 @@ function sidePanel(){
   const go=(attr,n,label,value='')=>'<a class="go" '+attr+'>'+icon(n)+'<span>'+label+'</span>'+(value?'<em>'+esc(value)+'</em>':'')+'</a>';
   const page=(v,n,label)=>go('href="#'+v+'" data-act="close"'+(at===v?' aria-current="page"':''),n,label);
   openSheet(top+'<div class="menu">'+(gated?'':page('home','home','Dashboard')+(isT()?page('report','chart','Report'):'')+page('settings','gear','Settings'))+
-    (ME?go('href="#" data-go="plans"','card','GymOS plan',myPlan())+(ME.sheetUrl?go('href="'+esc(ME.sheetUrl)+'" target="_blank" rel="noopener"','sheet','Google Sheet'):''):'')+
+    (ME&&ME.sheetUrl?go('href="#" data-go="plans"','card','GymOS plan',myPlan())+(ME.sheetUrl?go('href="'+esc(ME.sheetUrl)+'" target="_blank" rel="noopener"','sheet','Google Sheet'):''):'')+
     go('href="/contact" target="_blank" rel="noopener"','help','Help')+'</div><div class="menu end">'+
     (ME?go('href="#" data-go="logout"','out','Sign out'):go('href="/auth/google"','out','Continue with Google'))+'</div>','side');
 }
@@ -712,7 +724,6 @@ const FIELD={
   gym:{get label(){return isT()?'Business name':'Gym name'},type:'text',attr:'maxlength="80" autocapitalize="words"',effect:()=>'Changes in the app, your Google Sheet, WhatsApp messages and the daily report.'},
   owner:{label:'Your name',type:'text',attr:'maxlength="80" autocapitalize="words"',effect:()=>'Changes in the app and your Google Sheet.'},
   ownerPhone:{label:'WhatsApp',type:'tel',attr:'maxlength="20" inputmode="tel"',show:v=>v?fmtPhone(phoneOf(v)):'',effect:()=>'Your daily report will open a chat with this number.'},
-  ownerEmail:{label:'Report email',type:'email',attr:'maxlength="200" autocapitalize="off"',effect:()=>'The morning report email will go to this address.'},
   remindDays:{label:'Remind before plan ends',type:'number',attr:'min="1" max="30" inputmode="numeric"',show:v=>daysText(Number(v)),effect:v=>One()+'s will show up in Reminders '+daysText(Number(v))+' before their plan ends.'},
   lowSessions:{label:'Remind when sessions left',type:'number',attr:'min="1" max="20" inputmode="numeric"',show:v=>v+(Number(v)===1?' session':' sessions'),effect:v=>'Clients will show up in Reminders when '+v+(Number(v)===1?' session is':' sessions are')+' left in their pack.'},
   cancelHours:{label:'Cancel notice',type:'number',attr:'min="0" max="72" inputmode="numeric"',show:v=>Number(v)?v+(Number(v)===1?' hour':' hours'):'No rule',effect:v=>Number(v)?'Your WhatsApp messages will ask clients to tell you '+v+' hours before. You still decide each time if a missed session counts.':'Your WhatsApp messages will not mention a rule.'},
@@ -741,7 +752,7 @@ function settingsList(){
   return group(isT()?'You':'Gym',['gym','owner','ownerPhone'].map(fieldLine))+
     group('Plans and prices',[...S.plans.map((p,i)=>setLine('data-editplan="'+i+'"',p.name,cur()+money(p.price),inPlan(p)+daysMonths(p.months)+', '+people(onPlan(p.name)))),
       ...(S.plans.length<12?['<button class="set add-plan" type="button" data-editplan="new"><span>Add a plan</span></button>']:[])])+
-    group('Reminders',[...['remindDays',...(isT()?['lowSessions','cancelHours']:[]),'reportHour',...(ME&&ME.email_reports?['ownerEmail']:[])].map(fieldLine),sw],why)+
+    group('Reminders',[...['remindDays',...(isT()?['lowSessions','cancelHours']:[]),'reportHour'].map(fieldLine),sw],why)+
     (ME?group('Account',['<div class="set plain"><span>Google account</span><b>'+esc(ME.email)+'</b></div>',
       setLine('data-go="plans"','GymOS plan',myPlan(),(ME.access.status==='trial'?'Ends ':'Paid until ')+planUntil()),link(ME.sheetUrl,'Google Sheet')]):'')+
     group('Help',[link('/contact','Contact us'),link('/privacy','Privacy policy'),link('/terms','Terms')])+
@@ -767,7 +778,6 @@ function editField(k,typed){
     let to=box.value.trim();
     if(!to)return refuse('Please fill this in.',box);
     if(k==='ownerPhone'){to=phoneOf(to);if(to.length<10||to.length>15)return refuse('Please enter a valid WhatsApp number.',box)}
-    if(k==='ownerEmail'&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to))return refuse('Please enter a valid email address.',box);
     if(k==='remindDays'&&!(/^\d+$/.test(to)&&+to>=1&&+to<=30))return refuse('Please enter a number from 1 to 30.',box);
     if(k==='lowSessions'&&!(/^\d+$/.test(to)&&+to>=1&&+to<=20))return refuse('Please enter a number from 1 to 20.',box);
     if(k==='cancelHours'&&!(/^\d+$/.test(to)&&+to<=72))return refuse('Please enter hours from 0 to 72. Use 0 for no rule.',box);
@@ -838,7 +848,7 @@ document.addEventListener('click',e=>{
   if(t.dataset.field)editField(t.dataset.field);
   else editPlan(t.dataset.editplan==='new'?-1:Number(t.dataset.editplan));
 });
-function plansSheet(){openSheet('<h2 style="margin-bottom:14px">Plans</h2>'+planList()+(ME.billing?'':payNote)+'<button class="btn block" data-act="close">Close</button>')}
+function plansSheet(){openSheet('<h2 style="margin-bottom:14px">Plans</h2>'+planList()+(ME.billing?'':payNote())+'<button class="btn block" data-act="close">Close</button>')}
 
 const GATE={
   setup:()=>`<h1>Set up GymOS</h1><p>We'll make a Google Sheet in your own Drive. Your members or clients are saved there and nowhere else.</p>
@@ -854,8 +864,8 @@ const GATE={
   sheet_missing:()=>`<h1>We can't find your sheet</h1><p>Your Google Sheet or its Clients tab was deleted. If the sheet is in your Google Drive bin, restore it and try again.</p>
     <p class="err" id="gerr" role="alert" hidden></p>
     <div class="actions"><button class="btn hot" data-go="retry">Try again</button><a class="btn" href="https://drive.google.com/drive/trash" target="_blank" rel="noopener">Open Drive bin</a><button class="btn" data-go="replace">Start a new sheet</button></div>`,
-  plan_needed:()=>`<h1>${ME.access.status==='plan_ended'?'Your plan has ended':'Your free trial has ended'}</h1><p>Pick a plan to keep adding members and sending reminders. Everything you saved is still in your Google Sheet.</p>
-    ${planList()}${ME.billing?'':payNote}
+  plan_needed:()=>`<h1>${ME.access.status==='plan_ended'?'Your plan has ended':'Your free trial has ended'}</h1><p>You need a plan to keep adding people and sending reminders.</p>
+    ${planList()}${ME.billing?'':payNote()}
     <div class="actions">${ME.sheetUrl?'<a class="btn" href="'+esc(ME.sheetUrl)+'" target="_blank" rel="noopener">Open my Google Sheet</a>':''}<button class="btn" data-go="logout">Sign out</button></div>`,
   error:m=>`<h1>Could not load GymOS</h1><p>${esc(m)}</p><button class="btn hot" data-go="retry">Try again</button>`,
 };
@@ -929,7 +939,7 @@ function start(){
     if(!me.access.ok)return gate('plan_needed');
     if(!me.googleOk)return gate('reconnect');
     if(!me.sheetUrl)return gate('setup');
-    return members.then(d=>{const first=!ready||gated;show();take(d);if(first){render();shortcut()}});
+    return members.then(d=>{const first=!ready||gated;show();take(d);if(first){render();shortcut()}trialNotice()});
   }).catch(e=>{
     if(GATES.includes(e.code))gate(e.code);
     else if(ready&&!gated)toast(e.message+' Showing your last saved view.');

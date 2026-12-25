@@ -141,7 +141,7 @@ test('a gym stays a gym: same tabs, and no trainer actions', async () => {
   for (const a of ['saveSession', 'saveProgress', 'deleteProgress']) assert.equal((await act(cookie, a, {})).error, 'Unknown action');
 });
 
-test('a trainer is alerted on days with sessions, and the email holds totals only', async () => {
+test('a trainer is alerted on days with sessions, and nothing is emailed', async () => {
   await start();
   const cookie = await trainer();
   await post('/api/push-key', cookie, {});
@@ -156,9 +156,7 @@ test('a trainer is alerted on days with sessions, and the email holds totals onl
   await add(cookie);
   await cron();
   assert.equal(f.pushes.length, 1);
-  const mail = f.emails.at(-1);
-  assert.match(mail.text, /Sessions today: 1\nActive clients: 1/);
-  assert.ok(!/Rahul|9123456789/.test(JSON.stringify(mail)));
+  assert.equal(f.emails.length, 0);
   assert.equal((await get('/api/me', cookie)).status, 200);
 });
 
