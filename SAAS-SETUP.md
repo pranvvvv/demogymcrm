@@ -7,7 +7,7 @@ Never put secrets in GitHub or in chat.
 ## 1. Supabase
 1. SQL Editor > New query > paste `supabase/migrations/0001_saas.sql` > Run.
 2. Project Settings > API Keys: copy a **secret** key (starts with `sb_secret_`).
-3. After step 2 below: Authentication > Sign In / Providers > Google > turn on, paste the Google client ID and secret, save.
+3. After step 2 below: Authentication > Sign In / Providers > Google > turn on, paste the Google client ID, save. The secret is not needed there.
 
 ## 2. Google Cloud (free)
 1. console.cloud.google.com > create a project, for example "My Gym CRM".
@@ -36,7 +36,7 @@ Workers & Pages > gymcrm > Settings > Variables and secrets.
 `GAS_URL` and `GAS_KEY` belong to the old version and can be deleted after launch.
 
 ## 4. Fill in the policy pages
-Replace every `[SQUARE BRACKET]` in `public/privacy.html`, `terms.html`, `refunds.html` and `contact.html`.
+Filled in. Razorpay also asks for a physical address on the contact page: add it to `public/contact.html` and `privacy.html` before connecting payments.
 
 ## 5. Your own gym
 Sign in and choose **Use my existing sheet** (needs the optional picker settings), then pick your current Gym CRM sheet.
