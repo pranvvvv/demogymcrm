@@ -6,16 +6,18 @@
  */
 import { DurableObject } from 'cloudflare:workers';
 import { AppError, createSheet, refreshAccess } from './google.js';
-import { GymSheet, checkExistingSheet, cleanPhone, needReminder, newSheetDoc, today } from './gym.js';
+import { checkExistingSheet, cleanPhone, newSheetDoc, today } from './gym.js';
 import { log, logError } from './log.js';
 import { accessOf } from './plans.js';
 import { checkEndpoint, newPushKeys, sendPush } from './push.js';
 import { canEmail, nice, reportEmail, sendEmail } from './report.js';
 import { open } from './crypto.js';
 import { getAccount, updateGoogle, updateProfile } from './supabase.js';
+import { newTrainerDoc, openAnySheet } from './trainer.js';
 import { sendReminder, testNumbers } from './whatsapp.js';
 
-const ACTIONS = ['saveClient', 'markPaid', 'renewClient', 'deleteClient', 'markReminded', 'saveSettings', 'savePlans'];
+const ACTIONS = ['saveClient', 'markPaid', 'renewClient', 'deleteClient', 'markReminded', 'saveSettings', 'savePlans',
+  'saveSession', 'saveProgress', 'deleteProgress']; // the last three are for trainers only
 const ACCOUNT_MS = 60_000, TABS_MS = 600_000, KEEP_IDS = 300, MAX_PHONES = 10;
 
 export class Gym extends DurableObject {
@@ -69,7 +71,7 @@ export class Gym extends DurableObject {
     if (!id) throw new AppError('Set up your Google Sheet first.', 'setup');
     const token = await this.token(account);
     const info = this.tabs && this.tabs.id === id && this.tabs.until > Date.now() ? this.tabs.info : undefined;
-    const load = (known) => new GymSheet(token, id, account.email, known).load();
+    const load = (known) => openAnySheet(token, id, account.email, known);
     // A remembered tab may have been renamed since, so check the list again before giving up.
     const sheet = await load(info).catch((err) => { if (info) return load(); throw err; });
     if (sheet.info !== info) this.tabs = { id, info: sheet.info, until: Date.now() + TABS_MS };
@@ -82,6 +84,7 @@ export class Gym extends DurableObject {
     const sheet = await this.sheet(account);
     await this.matchAccount(account, sheet.settings);
     if (name === 'getData') return sheet.data();
+    if (!sheet[name]) throw new AppError('Unknown action');
     const done = once ? await this.ctx.storage.get('done') || [] : [];
     if (once && done.includes(once)) return sheet.data();
     const data = await sheet[name](...args);
@@ -110,17 +113,17 @@ export class Gym extends DurableObject {
   }
 
   /** Makes the owner's sheet. `replace` is only for a sheet that was deleted. */
-  async setup(account, { gym, whatsapp, replace }) {
+  async setup(account, { gym, whatsapp, type, replace }) {
     gym = String(gym || '').trim().slice(0, 80);
     const phone = cleanPhone(whatsapp, '91');
-    if (!gym) throw new AppError('Please enter your gym name.');
+    if (!gym) throw new AppError(type === 'trainer' ? 'Please enter your name.' : 'Please enter your gym name.');
     if (phone.length < 10 || phone.length > 15) throw new AppError('Please enter a 10-digit WhatsApp number.');
     if (account.google.spreadsheet_id) {
       if (!replace) return null; // a second tap must not make a second sheet
       const gone = await this.sheet(account).then(() => false, (e) => { if (e.code === 'sheet_missing') return true; throw e; });
       if (!gone) return null;
     }
-    const made = await createSheet(await this.token(account), newSheetDoc({ gym, owner: account.name, whatsapp: phone, email: account.email }));
+    const made = await createSheet(await this.token(account), (type === 'trainer' ? newTrainerDoc : newSheetDoc)({ gym, owner: account.name, whatsapp: phone, email: account.email }));
     await this.saveGoogle(account, { spreadsheet_id: made.spreadsheetId, report_hour: 7, last_report_date: today() });
     await updateProfile(this.env, account.id, { gym_name: gym, whatsapp: phone });
     return null;
@@ -130,7 +133,7 @@ export class Gym extends DurableObject {
     if (!/^[\w-]{20,}$/.test(String(id))) throw new AppError('Please pick a Google Sheet.');
     const token = await this.token(account);
     await checkExistingSheet(token, id);
-    const { settings } = await new GymSheet(token, id, account.email).load();
+    const { settings } = await openAnySheet(token, id, account.email);
     await this.saveGoogle(account, { spreadsheet_id: id, report_hour: settings.reportHour, last_report_date: today() });
     await updateProfile(this.env, account.id, { gym_name: settings.gym, whatsapp: settings.ownerPhone });
     return null;
@@ -192,15 +195,14 @@ export class Gym extends DurableObject {
     const alerts = push && push.phones.length, numbers = testNumbers(this.env);
     if (canEmail(this.env) || alerts || numbers.length) {
       const sheet = await this.sheet(account);
-      const data = sheet.data();
-      const due = needReminder(data);
+      const data = sheet.data(), due = sheet.due(), worthAlert = sheet.alertToday();
       if (canEmail(this.env)) {
         await sendEmail(this.env, sheet.settings.ownerEmail, reportEmail(data, accessOf(account.sub), appUrl));
         this.lastEmail = Date.now();
       }
       await this.saveGoogle(account, { last_report_date: today() });
-      await this.autoRemind(sheet, due, numbers);
-      if (alerts && due.length) await this.alertPhones(appUrl);
+      if (numbers.length && data.settings.type === 'gym') await this.autoRemind(sheet, due, numbers);
+      if (alerts && worthAlert) await this.alertPhones(appUrl);
     } else await this.saveGoogle(account, { last_report_date: today() });
     return null;
   }
