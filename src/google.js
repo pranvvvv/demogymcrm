@@ -80,5 +80,7 @@ export const writeRange = (t, id, range, values) =>
   sheets(t, 'PUT', '/' + e(id) + '/values/' + e(range) + '?valueInputOption=RAW', { values });
 export const appendRow = (t, id, range, row) =>
   sheets(t, 'POST', '/' + e(id) + '/values/' + e(range) + ':append?valueInputOption=RAW&insertDataOption=OVERWRITE', { values: [row] });
+/** Several changes in one go: Google does all of them or none. */
+export const batchUpdate = (t, id, requests) => sheets(t, 'POST', '/' + e(id) + ':batchUpdate', { requests });
 export const deleteRow = (t, id, sheetId, row) =>
   sheets(t, 'POST', '/' + e(id) + ':batchUpdate', { requests: [{ deleteDimension: { range: { sheetId, dimension: 'ROWS', startIndex: row - 1, endIndex: row } } }] });

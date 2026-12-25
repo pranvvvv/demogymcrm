@@ -39,7 +39,7 @@ const Demo={
       const dS=pd(exp);const s=new Date(dS.getFullYear(),dS.getMonth()-p.months,dS.getDate()+1);
       return{id:'M'+(1001+i),name:r[0],phone:'9155500'+String(10000+i*37),plan:p.name,months:p.months,amount:p.price,start:ymd(s),expiry:exp,
         payment:r[3],paidOn:r[3]==='Paid'?ymd(s):'',notes:'',created:ymd(s),reminded:''}});
-    return{settings:{gym:'Iron Pulse Fitness',owner:'Owner',ownerPhone:'915550000000',cc:'91',cur:'₹',remindDays:3,reportHour:7,hasEmail:false,live:false},plans,clients};
+    return{settings:{gym:'Iron Pulse Fitness',owner:'Arjun Rao',ownerEmail:'',ownerPhone:'915550000000',cc:'91',cur:'₹',remindDays:3,reportHour:7,hasEmail:false,live:false},plans,clients};
   },
   out(){const d=this.load();return JSON.parse(JSON.stringify({...d,today:ymd(new Date())}))},
   find(id){const c=this.load().clients.find(c=>c.id===id);if(!c)throw new Error('Client not found');return c},
@@ -49,7 +49,8 @@ const Demo={
     const d=this.load();const name=String(f.name||'').trim();let ph=String(f.phone||'').replace(/\D/g,'').replace(/^0+/,'');
     if(!name)throw new Error('Please enter the client name.');
     if(ph.length===10)ph=d.settings.cc+ph;if(ph.length<10)throw new Error('Please enter a valid phone number.');
-    const p=this.plan(f.plan);const start=f.start||ymd(new Date());const amount=f.amount===''||f.amount==null?p.price:Number(f.amount)||0;const paid=f.payment==='Paid';
+    let p=this.plan(f.plan);const was=f.id&&this.find(f.id);if(was&&was.months&&was.plan===f.plan)p={...p,name:was.plan,months:was.months};
+    const start=f.start||ymd(new Date());const amount=f.amount===''||f.amount==null?p.price:Number(f.amount)||0;const paid=f.payment==='Paid';
     if(f.id){const c=this.find(f.id);Object.assign(c,{name,phone:ph,plan:p.name,months:p.months,amount,start,expiry:addMonths(start,p.months),payment:paid?'Paid':'Pending',paidOn:paid?(c.paidOn||ymd(new Date())):'',notes:f.notes||''})}
     else d.clients.push({id:f.newId||'M'+Date.now().toString().slice(-6),name,phone:ph,plan:p.name,months:p.months,amount,start,expiry:addMonths(start,p.months),payment:paid?'Paid':'Pending',paidOn:paid?ymd(new Date()):'',notes:f.notes||'',created:ymd(new Date()),reminded:''});
     this.save();return this.out();
@@ -59,6 +60,10 @@ const Demo={
     Object.assign(c,{plan:p.name,months:p.months,amount:p.price,start:s,expiry:addMonths(s,p.months),payment:pay==='Paid'?'Paid':'Pending',paidOn:pay==='Paid'?t:'',notes:(c.notes?c.notes+' | ':'')+'Renewed '+t+' ('+p.name+')'});this.save();return this.out()},
   deleteClient(id){const d=this.load();d.clients=d.clients.filter(c=>c.id!==id);this.save();return this.out()},
   markReminded(id){this.find(id).reminded=ymd(new Date());this.save();return this.out()},
+  saveSettings(ch){const s=this.load().settings;for(const k in ch)s[k]=k==='remindDays'||k==='reportHour'?Number(ch[k].to):String(ch[k].to).trim();this.save();return this.out()},
+  savePlans(list){const d=this.load();
+    d.clients.forEach(c=>{const i=d.plans.findIndex(p=>p.name===c.plan),p=i<0?null:list.find(x=>x.was===i);if(p)c.plan=p.name});
+    d.plans=list.map(({name,months,price})=>({name,months:Number(months),price:Number(price)}));this.save();return this.out()},
   sendReportNow(){return 'In your live app this emails the report to you.'}
 };
 const MODE=new URLSearchParams(location.search).has('demo')||location.protocol==='file:'?'demo':'api';
@@ -90,6 +95,8 @@ function info(c){const d=Math.round((pd(c.expiry)-pd(tdy()))/864e5);return{...c,
 const all=()=>S.clients.map(info);
 /* Ending soon and not reminded since the reminder days began. */
 const toRemind=()=>all().filter(c=>c.st==='soon'&&!(c.reminded&&c.reminded>=addDays(c.expiry,-rd()))).sort((a,b)=>a.days-b.days);
+const hourText=h=>(h%12||12)+(h>=12?' PM':' AM');
+const reportAt=()=>{const h=Number(S.settings.reportHour);return hourText(h>=0&&h<24?h:7)};
 const when=d=>d===0?'today':d===1?'tomorrow':'in '+d+' days';
 function left(c){const d=c.days;return d<0?(d===-1?'Ended yesterday':'Ended '+(-d)+' days ago'):d===0?'Ends today':d===1?'Ends tomorrow':d+' days left'}
 const stPill=c=>'<span class="pill p-'+c.st+'">'+esc(c.st==='active'?left(c):c.st==='soon'?left(c):'Expired')+'</span>';
@@ -215,7 +222,7 @@ function addCard(){
   const c=editId?S.clients.find(x=>x.id===editId):null;
   form=form||{plan:c?c.plan:(S.plans[0]||{}).name,start:c?c.start:tdy(),payment:c?c.payment:'Paid'};
   const d=form.draft; // what was typed before the card was closed, or before a save that failed
-  const plan=S.plans.find(p=>p.name===form.plan)||S.plans[0]||{months:1,price:0};
+  const plans=plansFor(c),plan=plans.find(p=>p.name===form.plan)||plans[0]||{months:1,price:0};
   const ph=d?d.phone:c?String(c.phone).slice(-10):'',note=d?d.notes:c?c.notes:'';
   openSheet(`<form id="f" class="mini" novalidate>
     <div class="mini-top"><h2>${c?'Edit member':'New member'}</h2><button class="x" type="button" data-act="close" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
@@ -223,7 +230,7 @@ function addCard(){
       <label class="cell" for="f-name"><span>Name</span><input id="f-name" name="name" required autocomplete="off" autocapitalize="words" enterkeyhint="next" placeholder="Rahul Verma" value="${esc(d?d.name:c?c.name:'')}"></label>
       <label class="cell" for="f-phone"><span>WhatsApp</span><i>+${esc(S.settings.cc||'91')}</i><input id="f-phone" name="phone" type="tel" inputmode="numeric" maxlength="14" required placeholder="10-digit mobile" value="${esc(ph)}"></label>
     </div>
-    <div class="mini-plans" role="group" aria-label="Plan" style="--c:${Math.min(4,S.plans.length||1)}">${S.plans.map(p=>'<button type="button" data-plan="'+esc(p.name)+'" aria-pressed="'+(p.name===form.plan)+'"><b>'+esc(p.name)+'</b><span>'+cur()+money(p.price)+'</span></button>').join('')}</div>
+    <div class="mini-plans" role="group" aria-label="Plan" style="--c:${Math.min(4,plans.length||1)}">${plans.map(p=>'<button type="button" data-plan="'+esc(p.name)+'" aria-pressed="'+(p.name===form.plan)+'"><b>'+esc(p.name)+'</b><span>'+cur()+money(p.price)+'</span></button>').join('')}</div>
     <div class="group half">
       <label class="cell up" for="f-start"><span>Starts</span><input id="f-start" name="start" type="date" required value="${esc(form.start)}"></label>
       <label class="cell up" for="f-amount"><span>Amount (${esc(cur())})</span><input id="f-amount" name="amount" type="number" inputmode="numeric" min="0" value="${esc(d?d.amount:c&&c.plan===form.plan?c.amount:plan.price)}"></label>
@@ -236,8 +243,14 @@ function addCard(){
   </form>`,'pop');
   bindForm();
 }
+/* A member keeps the plan they joined on, even if it was changed or removed since. */
+function plansFor(c){
+  if(!c||!c.months||!c.plan)return S.plans;
+  const own=S.plans.find(p=>p.name===c.plan);
+  return own?S.plans.map(p=>p===own?{...p,months:c.months}:p):[{name:c.plan,months:c.months,price:c.amount},...S.plans];
+}
 function updSum(){
-  const p=S.plans.find(p=>p.name===form.plan)||S.plans[0]||{months:1};
+  const plans=plansFor(S.clients.find(x=>x.id===editId)),p=plans.find(p=>p.name===form.plan)||plans[0]||{months:1};
   $('#sum').innerHTML='Valid till <b>'+esc(nice(addMonths($('#f-start').value||tdy(),p.months)))+'</b>';
   $('#f-paidt').textContent=form.payment==='Paid'?'Paid':'Not paid yet';
 }
@@ -260,8 +273,7 @@ V.reminders=()=>{
 };
 V.report=()=>{
   const s=stats();const tot=Math.max(1,s.cs.length);const B=[['Active',s.active.length,'#2f56e8'],['Ending soon',s.soon.length,'#ec4a22'],['Expired',s.expired.length,'#c8102e'],['Unpaid',s.pending.length,'#e0a100']];
-  const hr=Number(S.settings.reportHour)||7;
-  return `<h1>Daily report</h1><p class="sub" style="margin:8px 0 16px">${esc(nice(tdy()))} · ${ME&&ME.email_reports?'emailed to you every morning at '+(hr%12||12)+':00 '+(hr>=12?'PM':'AM'):'send it to your WhatsApp in one tap'}</p>
+  return `<h1>Daily report</h1><p class="sub" style="margin:8px 0 16px">${esc(nice(tdy()))} · ${ME&&ME.email_reports?'emailed to you every morning at '+reportAt():'send it to your WhatsApp in one tap'}</p>
   <div class="grid two" style="margin-top:0">
     <section class="card"><h2>Members <small>${s.cs.length} total</small></h2>
       <div class="bars">${B.map(b=>'<div class="bar"><span>'+b[0]+'</span><div><i style="width:'+(b[1]/tot*100).toFixed(1)+'%;--c:'+b[2]+'"></i></div><b>'+b[1]+'</b></div>').join('')}</div>
@@ -271,7 +283,7 @@ V.report=()=>{
     <section class="card"><h2>Message to owner</h2>
       <pre class="rep" id="rep">${esc(reportText())}</pre>
       <div class="actions">
-        ${S.settings.ownerPhone?'<a class="btn wa" target="_blank" rel="noopener" href="'+esc(waUrl(S.settings.ownerPhone,reportText()))+'">'+WA_ICON+'Send to my WhatsApp</a>':'<span class="sub">Add your WhatsApp number in the Settings tab of the sheet.</span>'}
+        ${S.settings.ownerPhone?'<a class="btn wa" target="_blank" rel="noopener" href="'+esc(waUrl(S.settings.ownerPhone,reportText()))+'">'+WA_ICON+'Send to my WhatsApp</a>':'<a class="btn" href="#profile">Add your WhatsApp number</a>'}
         <button class="btn" id="copy" type="button">Copy</button>
         ${ME&&ME.email_reports?'<button class="btn" id="mail" type="button">Email me now</button>':''}
       </div>
@@ -282,11 +294,11 @@ V.report=()=>{
 /* ---------- member sheet ---------- */
 const phone=matchMedia('(max-width:699px)');
 let opener=null;
-/* kind 'pop' is a small card in the middle of the screen; without it, a sheet from the bottom. */
+/* kind 'pop' is a small card in the middle of the screen, 'side' a panel from the right; without it, a sheet from the bottom. */
 function openSheet(html,kind=''){
-  const s=$('#sheet'),sc=$('#scrim'),pop=kind==='pop';
-  if(s.classList.contains('pop')!==pop){ // start from the other shape's closed position, without sliding between the two
-    s.style.transition='none';sc.classList.remove('on');s.classList.toggle('pop',pop);void s.offsetWidth;s.style.transition='';
+  const s=$('#sheet'),sc=$('#scrim');
+  if((s.dataset.kind||'')!==kind){ // start from the other shape's closed position, without sliding between the two
+    s.style.transition='none';sc.classList.remove('on');s.classList.toggle('pop',kind==='pop');s.classList.toggle('side',kind==='side');s.dataset.kind=kind;void s.offsetWidth;s.style.transition='';
   }
   const fresh=!sc.classList.contains('on');
   s.innerHTML='<div class="grab"></div>'+html;
@@ -299,24 +311,25 @@ function openSheet(html,kind=''){
 }
 function closeSheet(){
   const sc=$('#scrim');if(!sc.classList.contains('on'))return;
-  if($('#f'))document.activeElement.blur();
+  if($('#sheet').contains(document.activeElement))document.activeElement.blur(); // puts the keyboard away
   sc.classList.remove('on');sc.inert=true;document.documentElement.classList.remove('sheeted');
   if(opener&&opener.isConnected)opener.focus({preventScroll:true});
 }
-/* Pull the sheet down to put it away. Pulling up gives a little and springs back. */
+/* Pull the sheet down, or the side panel to the right, to put it away. Pulling the other way gives a little and springs back. */
 {
   const s=$('#sheet');let y0=null,x0=0,dy=0,last=0,speed=0,at=0;
-  s.addEventListener('touchstart',e=>{y0=e.touches.length===1&&phone.matches&&!e.target.closest('pre,input,textarea')&&s.scrollTop<=0?e.touches[0].clientY:null;x0=e.touches[0].clientX;dy=0;speed=0;last=y0;at=e.timeStamp},{passive:true});
+  let side=false;const along=t=>side?t.clientX:t.clientY,across=t=>side?t.clientY:t.clientX;
+  s.addEventListener('touchstart',e=>{side=s.dataset.kind==='side';y0=e.touches.length===1&&(side||phone.matches)&&!e.target.closest('pre,input,textarea,select')&&(side||s.scrollTop<=0)?along(e.touches[0]):null;x0=across(e.touches[0]);dy=0;speed=0;last=y0;at=e.timeStamp},{passive:true});
   s.addEventListener('touchmove',e=>{
     if(y0===null)return;
-    const y=e.touches[0].clientY,d=y-y0;
-    if(!dy&&(Math.abs(d)<6||Math.abs(e.touches[0].clientX-x0)>Math.abs(d)))return;
-    if(d<0&&!dy&&s.scrollHeight>s.clientHeight){y0=null;return} // reading further down
+    const y=along(e.touches[0]),d=y-y0;
+    if(!dy&&(Math.abs(d)<6||Math.abs(across(e.touches[0])-x0)>Math.abs(d)))return;
+    if(!side&&d<0&&!dy&&s.scrollHeight>s.clientHeight){y0=null;return} // reading further down
     if(e.cancelable)e.preventDefault();
     speed=(y-last)/Math.max(1,e.timeStamp-at);last=y;at=e.timeStamp;dy=d||.1;
     s.classList.add('held');s.style.setProperty('--drag',(d>0?d:-Math.sqrt(-d)*2)+'px');
   },{passive:false});
-  const drop=()=>{if(y0===null)return;y0=null;s.classList.remove('held');if(dy>130||(dy>20&&speed>.5))closeSheet();s.style.removeProperty('--drag')};
+  const drop=()=>{if(y0===null)return;y0=null;s.classList.remove('held');if(dy>(side?90:130)||(dy>20&&speed>.5))closeSheet();s.style.removeProperty('--drag')};
   s.addEventListener('touchend',drop);s.addEventListener('touchcancel',drop);
 }
 function member(id,justPaid){
@@ -337,7 +350,7 @@ function member(id,justPaid){
     </div>`);
 }
 function renew(id){
-  const c=info(S.clients.find(x=>x.id===id));let plan=c.plan,pay='Paid';const nx=addDays(c.expiry,1);const st=nx>tdy()?nx:tdy();
+  const c=info(S.clients.find(x=>x.id===id));let plan=(S.plans.find(p=>p.name===c.plan)||S.plans[0]).name,pay='Paid';const nx=addDays(c.expiry,1);const st=nx>tdy()?nx:tdy();
   openSheet(`<h2>Renew ${esc(first(c.name))}'s plan</h2><p class="sub" style="margin-top:6px">Current plan ends ${esc(nice(c.expiry))}.</p>
     <div class="plans" style="margin:12px 0">${S.plans.map(p=>'<button type="button" class="plan" data-rplan="'+esc(p.name)+'"><b>'+esc(p.name)+'</b><span>'+cur()+money(p.price)+'</span></button>').join('')}</div>
     <label for="r-start">New period starts<input class="in" id="r-start" type="date" value="${esc(st)}"></label>
@@ -369,7 +382,7 @@ function render(){
   if(v==='home')holdPlate();
   roll();
 }
-const TITLE={home:'Home',members:'Members',reminders:'Reminders',report:'Daily report'};
+const TITLE={home:'Home',members:'Members',reminders:'Reminders',report:'Daily report',profile:'Profile',settings:'Settings'};
 /* The dark pill behind the chosen filter. */
 function slidePill(move){
   const on=document.querySelector('.chip[aria-pressed=true]'),pill=$('.ink-pill');if(!on||!pill)return;
@@ -408,7 +421,7 @@ function chrome(v){
   $('#today').textContent=short(tdy());
   $('#demo').hidden=!!S.settings.live;
   accountBar();
-  const tabs=[...document.querySelectorAll('nav>*:not(.ind)')],nav=$('#nav');nav.dataset.at=v;nav.style.setProperty('--i',tabs.findIndex(a=>a.dataset.v===v));
+  const tabs=[...document.querySelectorAll('nav>*:not(.ind)')],nav=$('#nav');nav.dataset.at=v;const at=tabs.findIndex(a=>a.dataset.v===v);nav.classList.toggle('none',at<0);if(at>=0)nav.style.setProperty('--i',at);
   $('#ttl').textContent=TITLE[v];
   tabs.forEach(a=>{if(a.dataset.v===v)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
   const due=toRemind().length;const b=$('#badge');b.classList.toggle('new',b.textContent!==String(due));b.hidden=!due;b.textContent=due;
@@ -442,6 +455,21 @@ function run(fn,args,msg){
   line=job.catch(()=>{});
   return job;
 }
+/* Owner's details and plans: shown only once the sheet has them, because the owner is waiting for a yes or no. */
+function saveSure(fn,args){
+  waiting++;
+  const job=line.then(()=>call(fn,...args)).then(d=>{
+    waiting--;
+    if(ME)Object.assign(ME,{gym:d.settings.gym,whatsapp:d.settings.ownerPhone||ME.whatsapp,name:d.settings.owner==='Owner'?ME.name:d.settings.owner});
+    take(d);
+  },e=>{
+    waiting--;
+    if(!waiting&&!gated){S=saved;refresh();if(e.code==='changed')load().catch(()=>{})}
+    throw e;
+  });
+  line=job.catch(()=>{});
+  return job;
+}
 const tryRun=(...a)=>run(...a).catch(e=>toast('Not saved. '+((e&&e.message)||'Please try again.')));
 /* The sheet's answer. While other saves are still on their way, keep showing them. */
 function take(d){saved=d;if(!waiting){const same=JSON.stringify(S)===JSON.stringify(d);S=d;if(!same)refresh();else if(ready&&!gated)chrome(view())}remember()}
@@ -463,7 +491,7 @@ function bindForm(){
   const slide=move=>{const on=f.querySelector('.mini-plans [aria-pressed=true]'),box=on&&on.parentNode;if(!on)return;
     box.classList.toggle('go',move);box.style.setProperty('--x',on.offsetLeft+'px');box.style.setProperty('--y',on.offsetTop+'px');box.style.setProperty('--w',on.offsetWidth+'px');box.style.setProperty('--h',on.offsetHeight+'px')};
   slide(false);
-  f.querySelectorAll('[data-plan]').forEach(b=>b.onclick=()=>{form.plan=b.dataset.plan;const p=S.plans.find(x=>x.name===form.plan);
+  f.querySelectorAll('[data-plan]').forEach(b=>b.onclick=()=>{form.plan=b.dataset.plan;const p=plansFor(S.clients.find(x=>x.id===editId)).find(x=>x.name===form.plan);
     f.querySelectorAll('[data-plan]').forEach(x=>x.setAttribute('aria-pressed',x===b));slide(true);$('#f-amount').value=p.price;keep();updSum()});
   $('#f-paid').onclick=()=>{form.payment=form.payment==='Paid'?'Pending':'Paid';$('#f-paid').setAttribute('aria-checked',form.payment==='Paid');keep();updSum()};
   $('#addnote').onclick=()=>{$('#notebox').hidden=false;$('#addnote').hidden=true;$('#f-notes').focus()};
@@ -550,15 +578,16 @@ function queueNext(){
 
 /* ---------- morning alert on this phone ---------- */
 let alertsOn=false,installer=null;
+const alertPage=()=>['reminders','settings'].includes(view());
 /* Android and desktop Chrome offer this when the app can be installed. */
-window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installer=e;if(view()==='reminders')refresh()});
-window.addEventListener('appinstalled',()=>{installer=null;if(view()==='reminders')refresh()});
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&view()==='reminders'&&!$('#scrim').classList.contains('on'))refresh()}); // back from browser settings
+window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installer=e;if(alertPage())refresh()});
+window.addEventListener('appinstalled',()=>{installer=null;if(alertPage())refresh()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&alertPage()&&!$('#scrim').classList.contains('on'))refresh()}); // back from browser settings
 const canAlert=MODE==='api'&&'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
 const phonePush=()=>navigator.serviceWorker.getRegistration().then(r=>r?r.pushManager.getSubscription():null);
 function alertCard(){
   if(MODE!=='api')return '';
-  const hr=Number(S.settings.reportHour)||7,at=(hr%12||12)+(hr>=12?' PM':' AM');
+  const at=reportAt();
   const card=(text,button='')=>'<div class="card alerts"><div><b>Morning alert</b><span>'+text+'</span></div>'+button+'</div>';
   if(!canAlert)return card(/iPhone|iPad/.test(navigator.userAgent)?'On an iPhone, tap Share, then Add to Home Screen. Open GymOS from there to turn this on.':'This browser cannot show alerts. Open GymOS in Chrome to turn this on.');
   if(Notification.permission==='denied')return card('Notifications are blocked for GymOS. Tap the icon beside the web address, open Permissions or Site settings, and allow Notifications. Then come back here.');
@@ -578,7 +607,7 @@ async function toggleAlerts(b){
       const sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key});
       await api('/api/push-on',{endpoint:sub.endpoint});
       alertsOn=true;toast('Morning alert is on');
-      reg.showNotification('Morning alert is on',{body:'This is how GymOS will tell you when plans are about to end.',icon:'/icons/icon-192.png',tag:'morning'}).catch(()=>{});
+      reg.showNotification('Morning alert is on',{body:'This is how GymOS will tell you when plans are about to end.',icon:'/icons/icon-192.png?v=2',tag:'morning'}).catch(()=>{});
     }
   }catch(e){toast(e.name==='AbortError'?'This browser could not turn on alerts.':e.message)}
   refresh();
@@ -588,28 +617,166 @@ async function alertsOff(){
   if(sub){await api('/api/push-off',{endpoint:sub.endpoint}).catch(()=>{});await sub.unsubscribe()}
   alertsOn=false;
 }
-if(canAlert)phonePush().then(s=>{if(s){alertsOn=true;if(view()==='reminders')refresh()}}).catch(()=>{});
+if(canAlert)phonePush().then(s=>{if(s){alertsOn=true;if(alertPage())refresh()}}).catch(()=>{});
 
 /* ---------- account, setup and plans ---------- */
 
 const perMonth=p=>p.months>1?cur()+money(Math.round(p.price/p.months))+' a month':'Billed every month';
 const daysText=n=>n+(n===1?' day':' days');
+const ownerName=()=>S.settings.owner&&S.settings.owner!=='Owner'?S.settings.owner:ME?ME.name||'':'';
+const myInitials=()=>initials(ownerName()||(ME?ME.email:G()));
 function accountBar(){
+  const m=$('#me'),t=$('#trial');m.hidden=false;m.textContent=myInitials();
   if(!ME)return;
-  const m=$('#me'),t=$('#trial');m.hidden=false;m.textContent=initials(ME.name||ME.email);
   t.hidden=ME.access.status!=='trial';t.textContent=daysText(ME.access.daysLeft)+' left';
 }
 function planList(){return '<div class="price">'+ME.plans.map(p=>'<div class="plan"><span><b>'+esc(p.name)+'</b><span>'+esc(perMonth(p))+'</span></span><span class="amt">₹'+esc(money(p.price))+'</span></div>').join('')+'</div>'}
 const payNote='<p class="note">Online payment is not open yet. Your members are safe in your Google Sheet.</p>';
-function accountSheet(){
-  const a=ME.access;
-  openSheet(`<h2>${esc(ME.gym||'Your gym')}</h2><p class="sub" style="margin-top:6px;overflow-wrap:anywhere">${esc(ME.email)}</p>
-    <dl class="dl"><dt>Plan</dt><dd>${a.status==='trial'?'Free trial':esc((ME.plans.find(p=>p.id===a.plan)||{}).name||'')}</dd><dt>${a.status==='trial'?'Trial ends':'Paid until'}</dt><dd>${esc(nice(ymd(new Date(a.until))))}</dd></dl>
-    <div class="sact"><button class="btn hot full" data-go="plans">See plans</button>
-    <a class="btn full" href="${esc(ME.sheetUrl)}" target="_blank" rel="noopener">Open my Google Sheet</a>
-    <button class="btn sm full" data-go="logout">Sign out</button></div>
-    <p class="sub" style="margin:14px 0 0">Change your gym name, prices, report time and WhatsApp number in the Settings and Plans tabs of your sheet.</p>`);
+const IC={
+  home:'<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+  user:'<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.5-6 8-6s8 2 8 6"/>',
+  gear:'<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.4"/><circle cx="9" cy="17" r="2.4"/>',
+  sheet:'<rect x="4" y="3" width="16" height="18" rx="2.5"/><path d="M4 9h16M4 15h16M10 9v12"/>',
+  star:'<path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9-4.3-4.1 5.9-.8z"/>',
+  out:'<path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9"/>',
+};
+const icon=(n,c)=>'<i class="ic" style="--c:'+c+'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">'+IC[n]+'</svg></i>';
+const myPlan=()=>ME.access.status==='trial'?'Free trial':((ME.plans.find(p=>p.id===ME.access.plan)||{}).name||'');
+const planUntil=()=>nice(ymd(new Date(ME.access.until)));
+/* The small panel behind the round button at the top right. */
+function sidePanel(){
+  const at=view(),go=(v,n,c,label)=>'<a class="go" href="#'+v+'" data-act="close"'+(at===v?' aria-current="page"':'')+'>'+icon(n,c)+label+'</a>';
+  openSheet(`<div class="side-top"><span class="face">${esc(myInitials())}</span><button class="x" type="button" data-act="close" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <h2>${esc(gated&&ME?ME.gym||'Your gym':G())}</h2><p class="sub side-sub">${esc(ownerName())}${ME?'<span>'+esc(ME.email)+'</span>':''}</p>
+    ${gated?'':'<div class="menu">'+go('home','home','#ec4a22','Dashboard')+go('profile','user','#2f56e8','Profile')+go('settings','gear','#6b6b75','Settings')+'</div>'}
+    <div class="menu">${ME&&ME.sheetUrl?'<a class="go" href="'+esc(ME.sheetUrl)+'" target="_blank" rel="noopener">'+icon('sheet','#1c9c4f')+'My Google Sheet</a>':''}
+    ${ME?'<button class="go" type="button" data-go="plans">'+icon('star','#b87400')+'<span>GymOS plan<small>'+esc(myPlan()+(ME.access.status==='trial'?', ends ':', until ')+planUntil())+'</small></span></button><button class="go" type="button" data-go="logout">'+icon('out','#c8102e')+'Sign out</button>'
+      :'<a class="go" href="/auth/google">'+icon('user','#1c9c4f')+'Continue with Google</a>'}</div>`,'side');
 }
+
+/* ---------- profile and settings ---------- */
+/* One line of an owner's own details. Tapping it opens a small card to change it. */
+const setLine=(attr,label,value,sub='')=>'<button class="set" type="button" '+attr+'><span>'+esc(label)+(sub?'<small>'+esc(sub)+'</small>':'')+'</span><b>'+esc(value||'Add')+'</b></button>';
+const FIELD={
+  gym:{label:'Gym name',type:'text',attr:'maxlength="80" autocapitalize="words"',effect:()=>'Changes in the app, your Google Sheet, WhatsApp messages and the daily report.'},
+  owner:{label:'Your name',type:'text',attr:'maxlength="80" autocapitalize="words"',effect:()=>'Changes in the app and your Google Sheet.'},
+  ownerPhone:{label:'WhatsApp number',type:'tel',attr:'maxlength="20" inputmode="tel"',show:v=>v?fmtPhone(phoneOf(v)):'',effect:()=>'Your daily report will open a chat with this number.'},
+  ownerEmail:{label:'Report email',type:'email',attr:'maxlength="200" autocapitalize="off"',effect:()=>'The morning report email will go to this address.'},
+  remindDays:{label:'Remind before a plan ends',type:'number',attr:'min="1" max="30" inputmode="numeric"',show:v=>daysText(Number(v)),effect:v=>'Members will show up in Reminders '+daysText(Number(v))+' before their plan ends.'},
+  reportHour:{label:'Morning alert and report',show:v=>hourText(Number(v)),effect:v=>'The morning alert and report will come at about '+hourText(Number(v))+', India time.'},
+};
+/* A 10-digit number gets the gym's country code, as on the server. */
+const phoneOf=v=>{const d=String(v).replace(/\D/g,'').replace(/^0+/,'');return d.length===10?(S.settings.cc||'91')+d:d};
+const showField=(k,v)=>FIELD[k].show?FIELD[k].show(v):String(v??'');
+const setting=k=>k==='remindDays'?rd():k==='owner'?ownerName():S.settings[k]??'';
+const fieldLine=k=>setLine('data-field="'+k+'"',FIELD[k].label,showField(k,setting(k)));
+const planLine=p=>daysMonths(p.months)+' · '+cur()+money(p.price);
+const daysMonths=n=>n+(Number(n)===1?' month':' months');
+const onPlan=name=>S.clients.filter(c=>c.plan===name).length;
+const people=n=>n===1?'1 member':money(n)+' members';
+
+V.profile=()=>{
+  const s=stats();
+  return `<h1>Profile</h1>
+  <section class="hero prof"><div class="who-am"><span class="face">${esc(myInitials())}</span><div><b>${esc(G())}</b><span>${esc(ownerName())}</span>${ME?'<span>'+esc(ME.email)+'</span>':''}</div></div>
+    <div class="hstats"><div class="hstat" style="--c:#fff"><b data-n="${s.cs.length}">${s.cs.length}</b><span>Members</span></div><div class="hstat" style="--c:#8aa2ff"><b data-n="${s.active.length}">${s.active.length}</b><span>Active</span></div><div class="hstat" style="--c:#4fd98a"><b data-n="${s.joined}">${s.joined}</b><span>New this month</span></div></div>
+  </section>
+  <div class="grid two">
+    <section class="card"><h2>Your details</h2><div class="sets">${['gym','owner','ownerPhone',...(ME&&ME.email_reports?['ownerEmail']:[])].map(fieldLine).join('')}</div></section>
+    <section class="card"><h2>Account</h2><div class="sets">
+      ${ME?'<button class="set" type="button" data-go="plans"><span>GymOS plan<small>'+(ME.access.status==='trial'?'Ends ':'Paid until ')+esc(planUntil())+'</small></span><b>'+esc(myPlan())+'</b></button>'+
+        '<a class="set" href="'+esc(ME.sheetUrl)+'" target="_blank" rel="noopener"><span>Google Sheet<small>Where your members are saved</small></span><b>Open</b></a>':''}
+      <a class="set" href="#settings"><span>Settings<small>Plans, prices and reminders</small></span><b>Open</b></a></div></section>
+  </div>`;
+};
+V.settings=()=>`<h1>Settings</h1><p class="sub" style="margin:8px 0 16px">Tap anything to change it. You check the change once more before it is saved.</p>
+  <div class="grid two" style="margin-top:0">
+    <section class="card"><h2>Plans and prices</h2><div class="sets">${S.plans.map((p,i)=>setLine('data-editplan="'+i+'"',p.name,cur()+money(p.price),daysMonths(p.months)+' · '+people(onPlan(p.name)))).join('')}</div>
+      ${S.plans.length<12?'<button class="btn block" type="button" data-editplan="new" style="margin-top:12px">Add a plan</button>':''}</section>
+    <section class="card"><h2>Reminders and report</h2><div class="sets">${['remindDays','reportHour'].map(fieldLine).join('')}</div></section>
+  </div><div style="margin-top:16px">${alertCard()}</div>`;
+
+const popTop=t=>'<div class="mini-top"><h2>'+esc(t)+'</h2><button class="x" type="button" data-act="close" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>';
+function refuse(m,focus){const e=$('#eerr');e.textContent=m;e.hidden=false;const b=$('#e-go');b.classList.remove('nope');void b.offsetWidth;b.classList.add('nope');if(focus)focus.focus()}
+/* Step 1: type the new value. */
+function editField(k,typed){
+  const f=FIELD[k],from=setting(k),v=typed??(k==='ownerPhone'?fmtPhone(from):from);
+  openSheet(`<form class="mini" id="efield" novalidate>${popTop(f.label)}
+    <label class="group" for="e-v">${k==='reportHour'?'<select class="one" id="e-v" aria-label="'+f.label+'">'+Array.from({length:24},(_,h)=>'<option value="'+h+'"'+(h===Number(v)?' selected':'')+'>'+hourText(h)+'</option>').join('')+'</select>'
+      :'<input class="one" id="e-v" type="'+f.type+'" '+f.attr+' autocomplete="off" aria-label="'+f.label+'" value="'+esc(v)+'">'}</label>
+    <p class="err" id="eerr" role="alert" hidden></p>
+    <button class="btn hot block" id="e-go" type="submit">Next</button></form>`,'pop');
+  const box=$('#e-v');
+  $('#efield').onsubmit=e=>{e.preventDefault();
+    let to=box.value.trim();
+    if(!to)return refuse('Please fill this in.',box);
+    if(k==='ownerPhone'){to=phoneOf(to);if(to.length<10||to.length>15)return refuse('Please enter a valid WhatsApp number.',box)}
+    if(k==='ownerEmail'&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to))return refuse('Please enter a valid email address.',box);
+    if(k==='remindDays'&&!(/^\d+$/.test(to)&&+to>=1&&+to<=30))return refuse('Please enter a number from 1 to 30.',box);
+    if(k==='remindDays'||k==='reportHour')to=Number(to);
+    if(String(to)===String(from))return refuse('That is the same as now.',box);
+    // An owner without a name in the sheet is shown the one from Google, but the sheet still says otherwise.
+    review([[f.label,showField(k,from),showField(k,to)]],f.effect(to),'saveSettings',[{[k]:{from:S.settings[k]??'',to}}],()=>editField(k,box.value));
+  };
+}
+function editPlan(i,typed){
+  const old=S.plans[i],v=typed||old||{name:'',months:1,price:''},seenPlans=JSON.parse(JSON.stringify(S.plans));
+  const list=()=>seenPlans.map((p,was)=>({...p,was}));
+  openSheet(`<form class="mini" id="eplan" novalidate>${popTop(old?'Edit plan':'New plan')}
+    <div class="group"><label class="cell" for="p-name"><span>Name</span><input id="p-name" maxlength="40" autocomplete="off" autocapitalize="words" placeholder="e.g. Student" value="${esc(v.name)}"></label></div>
+    <div class="group half"><label class="cell up" for="p-months"><span>Months</span><input id="p-months" type="number" inputmode="numeric" min="1" max="60" value="${esc(v.months)}"></label>
+      <label class="cell up" for="p-price"><span>Price (${esc(cur())})</span><input id="p-price" type="number" inputmode="numeric" min="0" value="${esc(v.price)}"></label></div>
+    <p class="err" id="eerr" role="alert" hidden></p>
+    <button class="btn hot block" id="e-go" type="submit">Next</button>
+    ${old&&S.plans.length>1?'<button class="btn block" type="button" id="p-del" style="color:var(--red)">Remove this plan</button>':''}</form>`,'pop');
+  const read=()=>({name:$('#p-name').value.trim(),months:$('#p-months').value.trim(),price:$('#p-price').value.trim()});
+  const n=old?onPlan(old.name):0;
+  $('#eplan').onsubmit=e=>{e.preventDefault();
+    const x=read();
+    if(!x.name)return refuse('Please enter a plan name.',$('#p-name'));
+    if(S.plans.some((p,j)=>j!==i&&p.name.toLowerCase()===x.name.toLowerCase()))return refuse('You already have a plan with this name.',$('#p-name'));
+    if(!(/^\d+$/.test(x.months)&&+x.months>=1&&+x.months<=60))return refuse('Months must be a whole number from 1 to 60.',$('#p-months'));
+    if(x.price===''||!(+x.price>=0&&+x.price<=1e7))return refuse('Please enter a price.',$('#p-price'));
+    const next={name:x.name,months:+x.months,price:+x.price},back=()=>editPlan(i,x);
+    if(!old)return review([['New plan','',next.name],['Length','',daysMonths(next.months)],['Price','',cur()+money(next.price)]],'You can pick it when you add or renew a member.','savePlans',[[...list(),next],seenPlans],back);
+    const rows=[],notes=[];
+    if(next.name!==old.name){rows.push(['Name',old.name,next.name]);if(n)notes.push(people(n)+' on this plan will show the new name.')}
+    if(next.months!==old.months){rows.push(['Length',daysMonths(old.months),daysMonths(next.months)])}
+    if(next.price!==old.price){rows.push(['Price',cur()+money(old.price),cur()+money(next.price)])}
+    if(!rows.length)return refuse('Nothing has changed yet.');
+    if(next.months!==old.months||next.price!==old.price)notes.unshift('For new members and renewals.'+(n?' '+(n===1?'The member':'The '+money(n)+' members')+' already on it keep'+(n===1?'s':'')+' the same amount and end date.':''));
+    review(rows,notes.join(' ')||'Changes in the app and your Google Sheet.','savePlans',[list().map((p,j)=>j===i?{...next,was:i}:p),seenPlans],back);
+  };
+  const del=$('#p-del');if(del)del.onclick=()=>{const x=read();review([['Remove plan',old.name+', '+planLine(old),'']],n?people(n)+' on it '+(n===1?'keeps':'keep')+' the plan until it ends. At renewal you pick another one.':'Nobody is on this plan.','savePlans',[list().filter((p,j)=>j!==i),seenPlans],()=>editPlan(i,x))};
+}
+/* Step 2: see the old and the new side by side, then say yes. Nothing is saved before that. */
+function review(rows,note,fn,args,back){
+  const gone=rows.every(r=>!r[2]);
+  openSheet(`<div class="mini" id="review">${popTop(gone?'Remove it?':'Is this right?')}
+    <div class="group">${rows.map(([l,a,b])=>'<div class="chg"><span>'+esc(l)+'</span>'+(a?'<s><u class="vh">Now: </u>'+esc(a)+'</s>':'')+(b?'<b><u class="vh">New: </u>'+esc(b)+'</b>':'')+'</div>').join('')}</div>
+    <p class="sub chg-note">${esc(note)}</p>
+    <p class="err" id="eerr" role="alert" hidden></p>
+    <div class="sact"><button class="btn" type="button" id="e-back">Go back</button><button class="btn hot" type="button" id="e-go">${gone?'Yes, remove':'Yes, save'}</button></div></div>`,'pop');
+  const card=$('#review'),yes=$('#e-go'),no=$('#e-back'),label=yes.textContent;
+  $('#sheet').focus({preventScroll:true});
+  no.onclick=back;
+  const open=()=>card.isConnected&&$('#scrim').classList.contains('on');
+  yes.onclick=()=>{
+    yes.disabled=no.disabled=true;yes.textContent='Saving…';$('#eerr').hidden=true;
+    saveSure(fn,args).then(()=>{if(open())closeSheet();toast(MODE==='api'?'Saved in GymOS and your sheet':'Saved')},e=>{
+      if(gated)return;
+      const m='Not saved. '+((e&&e.message)||'Please try again.');
+      if(!open())return toast(m);
+      if(e.code==='changed'){closeSheet();toast(m);return} // the page behind now shows the newer value
+      yes.disabled=no.disabled=false;yes.textContent=label;refuse(m);
+    });
+  };
+}
+document.addEventListener('click',e=>{
+  const t=e.target.closest('[data-field],[data-editplan]');if(!t)return;
+  if(t.dataset.field)editField(t.dataset.field);
+  else editPlan(t.dataset.editplan==='new'?-1:Number(t.dataset.editplan));
+});
 function plansSheet(){openSheet('<h2 style="margin-bottom:14px">Plans</h2>'+planList()+(ME.billing?'':payNote)+'<button class="btn block" data-act="close">Close</button>')}
 
 const GATE={
@@ -660,7 +827,7 @@ function pickSheet(){
 }
 document.addEventListener('click',e=>{
   const t=e.target.closest('[data-go],#me,#trial');if(!t)return;
-  if(t.id==='me')accountSheet();
+  if(t.id==='me')sidePanel();
   else if(t.id==='trial'||t.dataset.go==='plans')plansSheet();
   else if(t.dataset.go==='pick')pickSheet();
   else if(t.dataset.go==='retry')start()

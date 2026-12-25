@@ -1,7 +1,7 @@
 // GymOS service worker: keeps the app shell for offline, and shows the morning alert.
-const CACHE = 'gymos-v1';
+const CACHE = 'gymos-v2';
 const SHELL = ['/app', '/app.js', '/fonts/fonts.css', '/fonts/inter.woff2', '/fonts/inter-rupee.woff2', '/fonts/archivo.woff2', '/fonts/archivo-rupee.woff2',
-  '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png', '/favicon.png'];
+  '/manifest.webmanifest', '/icons/icon-192.png?v=2', '/icons/icon-512.png?v=2', '/icons/mark.png?v=2', '/favicon.png?v=2'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -27,7 +27,7 @@ self.addEventListener('fetch', e => {
 // The alert arrives empty on purpose: no member detail passes through the push service.
 self.addEventListener('push', e => {
   e.waitUntil(self.registration.showNotification('Gym plans are about to end', {
-    body: 'Tap to see who, and send the WhatsApp reminders.', icon: '/icons/icon-192.png', tag: 'morning' }));
+    body: 'Tap to see who, and send the WhatsApp reminders.', icon: '/icons/icon-192.png?v=2', tag: 'morning' }));
 });
 self.addEventListener('notificationclick', e => {
   e.notification.close();

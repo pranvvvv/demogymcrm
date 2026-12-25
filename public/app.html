@@ -13,8 +13,8 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="GymOS">
 <link rel="manifest" href="/manifest.webmanifest">
-<link rel="icon" type="image/png" href="/favicon.png">
-<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="/favicon.png?v=2">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png?v=2">
 <link rel="preload" href="/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/fonts/fonts.css">
@@ -51,8 +51,7 @@ h2{font-size:20px;font-weight:800}
 .swap>*{grid-area:1/1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:transform .35s cubic-bezier(.3,.9,.3,1),opacity .2s}
 #ttl{font-family:var(--head);font-stretch:112%;font-weight:800;font-size:18px;transform:translateY(100%);opacity:0}
 .titled #ttl{transform:none;opacity:1}.titled #gym{transform:translateY(-100%);opacity:0}
-.logo{width:38px;height:38px;border-radius:12px;background:linear-gradient(#ff7350,#ec4219);box-shadow:inset 0 1px 0 #ffffff66,0 4px 10px -4px #d23a1499;display:grid;place-items:center;color:#fff;flex:none}
-.logo svg{width:22px;height:22px}
+.logo{width:38px;height:38px;border-radius:9px;box-shadow:0 4px 10px -4px #000000a6;flex:none}
 .date{color:var(--mute);font-size:14px}
 .demo{font-size:13px;color:var(--mute);background:var(--card);border-radius:16px;padding:10px 14px;margin:0 0 14px}
 .demo b{color:var(--ink)}
@@ -196,9 +195,42 @@ nav a .badge{position:absolute;left:calc(50% + 5px);top:3px;background:var(--hot
 .scrim.on .sheet.pop{transform:translateY(var(--drag,0px));opacity:1}
 .scrim:has(.pop){padding-bottom:var(--kb,0px);top:var(--vt,0px);bottom:calc(var(--vt,0px)*-1)}
 .pop .grab{display:none}
-.mini{gap:10px}
+.mini{display:grid;gap:10px}
 .pop .lift{margin-top:18px}
 .mini-top{display:flex;align-items:center;justify-content:space-between;padding:14px 0 0 4px}
+/* panel from the right, behind the round account button */
+.sheet.side{align-self:flex-start;margin:calc(10px + env(safe-area-inset-top)) 10px calc(10px + env(safe-area-inset-bottom)) auto;width:min(82%,310px);max-height:calc(100% - 20px - env(safe-area-inset-top) - env(safe-area-inset-bottom));border-radius:32px;padding:16px 16px 4px;opacity:1;transform:translateX(calc(100% + 40px));background:light-dark(#f1f0ed,#151519);box-shadow:inset 0 1px 0 light-dark(#fff,#ffffff24),-20px 0 60px -10px #0009}
+.scrim.on .sheet.side{transform:translateX(var(--drag,0px))}
+.side .grab{display:none}
+.side-top{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:14px}.side-top .x{margin:-8px -8px 0 0}
+.side h2{font-size:22px;overflow-wrap:anywhere}
+.side-sub{margin:6px 0 18px}.side-sub,.side-sub span{overflow-wrap:anywhere}.side-sub span{display:block}
+.face{width:60px;height:60px;border-radius:20px;display:grid;place-items:center;flex:none;color:#fff;font:900 21px var(--head);font-stretch:112%;background:linear-gradient(150deg,#ff7350,#dd3f17);box-shadow:inset 0 1px 0 #ffffff80,0 4px 0 #a52a0b,0 14px 20px -10px #dd3f17cc}
+.menu{display:grid;background:var(--card);border-radius:20px;box-shadow:var(--lift);padding:4px;margin-bottom:12px}
+.go{display:flex;align-items:center;gap:12px;min-height:52px;padding:6px 10px;border:0;border-radius:16px;background:none;text-decoration:none;font-weight:600;font-size:16px;text-align:left}
+.go[aria-current=page]{background:light-dark(#1111140f,#ffffff17)}
+.go:active{background:var(--card2)}
+.go small{display:block;font-size:13px;font-weight:500;color:var(--mute);line-height:1.3}
+.ic{width:34px;height:34px;border-radius:11px;flex:none;display:grid;place-items:center;color:#fff;background:linear-gradient(#ffffff38,#fff0),var(--c);box-shadow:inset 0 1px 0 #ffffff66,0 3px 6px -2px #0006}
+.ic svg{width:20px;height:20px}
+/* profile and settings */
+.prof{margin-top:16px}
+.who-am{display:flex;align-items:center;gap:16px}.who-am b{display:block;font:800 22px/1.1 var(--head);font-stretch:112%;overflow-wrap:anywhere}.who-am div span{display:block;font-size:14px;color:#d0d0d6;margin-top:4px;overflow-wrap:anywhere}
+div.hstat:active{transform:none;box-shadow:inset 0 1px 0 #ffffff33,0 3px 0 #0b0b0d,0 8px 14px -6px #000}
+.set{position:relative;display:flex;align-items:center;justify-content:space-between;gap:14px;width:100%;min-height:56px;padding:8px 20px 8px 0;border:0;background:none;text-align:left;text-decoration:none;font-size:16px}
+.set+.set{border-top:1px solid var(--line)}
+.set::after{content:"";position:absolute;right:3px;top:50%;width:8px;height:8px;margin-top:-5px;border:solid var(--mute);border-width:2px 2px 0 0;transform:rotate(45deg)}
+.set>span{font-weight:500;flex:1 0 auto;max-width:62%}.set small{display:block;font-size:13px;color:var(--mute);line-height:1.35}
+.set>b{font-weight:600;color:var(--hot2);text-align:right;overflow-wrap:anywhere}
+.set:active{opacity:.6}
+.group .one{height:54px;padding:0 16px;font-size:17px}
+.chg{padding:12px 16px}.chg+.chg{border-top:1px solid var(--line)}
+.chg>span{display:block;font-size:13px;color:var(--mute)}
+.chg s{display:block;color:var(--mute);text-decoration-thickness:1.5px;overflow-wrap:anywhere}
+.chg b{display:block;font:800 22px/1.2 var(--head);font-stretch:112%;overflow-wrap:anywhere}
+.mini .chg-note{margin:0 4px}.mini .sact{margin-top:0}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+nav.none .ind{opacity:0}
 .x{width:44px;height:44px;margin-right:-6px;border:0;background:none;display:grid;place-items:center;color:var(--mute)}
 .x svg{width:30px;height:30px;padding:8px;border-radius:50%;background:var(--card2)}
 .group{display:block;background:var(--card);border-radius:18px;box-shadow:var(--lift);overflow:hidden}
@@ -208,7 +240,7 @@ nav a .badge{position:absolute;left:calc(50% + 5px);top:3px;background:var(--hot
 .cell+.cell::before{content:"";position:absolute;top:0;left:14px;right:0;height:1px;background:var(--line)}
 .cell>span{color:var(--mute);font-weight:500;font-size:14px;width:76px;flex:none}
 .cell i{font-style:normal;font-size:16px}
-.group input,.group textarea{-webkit-appearance:none;appearance:none;flex:1;min-width:0;width:100%;max-width:100%;height:46px;margin:0;padding:0;border:0;border-radius:0;background:none;outline:none;font-size:16px;font-weight:600;text-align:left}
+.group input,.group textarea,.group select{-webkit-appearance:none;appearance:none;flex:1;min-width:0;width:100%;max-width:100%;height:46px;margin:0;padding:0;border:0;border-radius:0;background:none;outline:none;font-size:16px;font-weight:600;text-align:left}
 .group textarea{display:block;height:auto;padding:12px 14px;font-weight:500;resize:none}
 .group input::placeholder,.group textarea::placeholder{font-weight:400;color:var(--mute);opacity:.75}
 .cell :focus-visible,.cell:focus-visible{outline:none}
@@ -281,12 +313,14 @@ button.plan::after{transition:transform .5s var(--spring)}
 .sheet{transition:transform .3s cubic-bezier(.4,0,.8,.6),opacity .2s}.scrim.on .sheet{transition:transform .55s cubic-bezier(.2,1.15,.35,1),opacity .2s}
 .scrim.on .sheet.held{transition:none}
 .scrim.on .sheet.pop{transition:transform .55s var(--spring),opacity .15s}
+.scrim.on .sheet.side{transition:transform .5s cubic-bezier(.2,1.1,.35,1)}
+.scrim.on .sheet.side.held{transition:none}
 .sheet.pop{transition:transform .26s cubic-bezier(.4,0,.8,.6),opacity .2s .06s}
 .scrim:has(.pop){transition:background .3s,visibility 0s .3s,padding .25s}.scrim.on:has(.pop){transition:background .3s,padding .25s}
 .mini-plans.go::before{transition:transform .5s var(--spring)}.tog{transition:background .25s}.tog::before{transition:transform .4s var(--spring)}
 .toast{transition:transform .28s cubic-bezier(.5,0,.8,.5),visibility 0s .28s}.toast.on{transition:transform .7s var(--spring)}
 .btn,.hstat,.dot{transition:transform .12s,box-shadow .12s}
-.row[data-open],.chip,.plan,.me,.logo{transition:transform .35s var(--spring),color .2s}.row[data-open]:active,.chip:active,button.plan:active,.me:active{transform:scale(.96);transition-duration:.1s}
+.row[data-open],.chip,.plan,.me{transition:transform .35s var(--spring),color .2s}.row[data-open]:active,.chip:active,button.plan:active,.me:active{transform:scale(.96);transition-duration:.1s}
 nav a:not(.add) svg{transition:transform .5s var(--spring)}nav a:active svg{transform:scale(.82)}
 nav a[aria-current=page]:not(.add) svg{animation:hop .5s var(--spring)}@keyframes hop{from{transform:translateY(5px) scale(.85)}}
 .badge.new{animation:pop .5s var(--spring)}@keyframes pop{from{transform:scale(0)}}
@@ -312,8 +346,8 @@ nav a[aria-current=page]:not(.add) svg{animation:hop .5s var(--spring)}@keyframe
 </head>
 <body>
 <header class="top"><div class="bar-in">
-  <div class="brand"><span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 7v10M3 9.5v5M18 7v10M21 9.5v5M6 12h12"/></svg></span><span class="swap"><span id="gym">GymOS</span><span id="ttl" aria-hidden="true"></span></span></div>
-  <span class="acct"><span class="date" id="today"></span><button class="trial" id="trial" type="button" hidden></button><button class="me" id="me" type="button" aria-label="Your account" hidden></button></span>
+  <div class="brand"><img class="logo" src="/icons/mark.png?v=2" width="38" height="38" alt=""><span class="swap"><span id="gym">GymOS</span><span id="ttl" aria-hidden="true"></span></span></div>
+  <span class="acct"><span class="date" id="today"></span><button class="trial" id="trial" type="button" hidden></button><button class="me" id="me" type="button" aria-label="Menu" hidden></button></span>
 </div></header>
 <div class="wrap">
   <p class="demo" id="demo" hidden><b>Demo with sample members.</b> Changes stay in this browser. <a href="/auth/google">Continue with Google</a> to use your own sheet, free for 7 days.</p>

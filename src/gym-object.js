@@ -15,7 +15,7 @@ import { open } from './crypto.js';
 import { getAccount, updateGoogle, updateProfile } from './supabase.js';
 import { sendReminder, testNumbers } from './whatsapp.js';
 
-const ACTIONS = ['saveClient', 'markPaid', 'renewClient', 'deleteClient', 'markReminded'];
+const ACTIONS = ['saveClient', 'markPaid', 'renewClient', 'deleteClient', 'markReminded', 'saveSettings', 'savePlans'];
 const ACCOUNT_MS = 60_000, TABS_MS = 600_000, KEEP_IDS = 300, MAX_PHONES = 10;
 
 export class Gym extends DurableObject {
@@ -80,11 +80,13 @@ export class Gym extends DurableObject {
   async action(account, name, args, once) {
     if (name !== 'getData' && !ACTIONS.includes(name)) throw new AppError('Unknown action');
     const sheet = await this.sheet(account);
-    if (sheet.settings.reportHour !== account.google.report_hour) await this.saveGoogle(account, { report_hour: sheet.settings.reportHour });
+    await this.matchAccount(account, sheet.settings);
     if (name === 'getData') return sheet.data();
     const done = once ? await this.ctx.storage.get('done') || [] : [];
     if (once && done.includes(once)) return sheet.data();
     const data = await sheet[name](...args);
+    if (this.tabs) this.tabs.info = sheet.info; // the save may have looked the tabs up again, or made one
+    if (name === 'saveSettings') await this.matchAccount(account, sheet.settings);
     if (once) await this.ctx.storage.put('done', [...done, once].slice(-KEEP_IDS));
     return data;
   }
@@ -92,6 +94,19 @@ export class Gym extends DurableObject {
   async saveGoogle(account, patch) {
     await updateGoogle(this.env, account.id, patch);
     Object.assign(account.google, patch);
+  }
+
+  /** The sheet decides. The account keeps a copy of the report hour, and of the names and number it was set up with. */
+  async matchAccount(account, s) {
+    if (s.reportHour !== account.google.report_hour) await this.saveGoogle(account, { report_hour: s.reportHour });
+    const want = { gym: ['gym_name', s.gym], name: ['name', s.owner === 'Owner' ? '' : s.owner], whatsapp: ['whatsapp', s.ownerPhone] };
+    const stale = Object.keys(want).filter((k) => want[k][1] && want[k][1] !== account[k]);
+    if (!stale.length) return;
+    // Already safe in the sheet. If this copy fails, the next visit tries again.
+    try {
+      await updateProfile(this.env, account.id, Object.fromEntries(stale.map((k) => want[k])));
+      for (const k of stale) account[k] = want[k][1];
+    } catch (err) { logError('profile_copy_failed', err); }
   }
 
   /** Makes the owner's sheet. `replace` is only for a sheet that was deleted. */

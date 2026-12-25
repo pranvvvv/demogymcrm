@@ -2,7 +2,7 @@
  * The gym app's data actions, moved from Code.gs so they work on any owner's Google Sheet.
  * Same tabs, same columns, same rules. Dates are 'YYYY-MM-DD' in the app and real dates in the sheet.
  */
-import { AppError, appendRow, deleteRow, readRanges, sheetInfo, writeRange } from './google.js';
+import { AppError, appendRow, batchUpdate, deleteRow, readRanges, sheetInfo, writeRange } from './google.js';
 
 export const HEADERS = ['ID', 'Name', 'Phone', 'Plan', 'Months', 'Amount', 'Start Date', 'Valid Till',
   'Payment', 'Paid On', 'Notes', 'Created At', 'Last Reminder'];
@@ -56,6 +56,11 @@ export function cleanPhone(p, cc) {
 /* ---------------- new sheet ---------------- */
 const cell = (v, extra) => ({ userEnteredValue: typeof v === 'number' ? { numberValue: v } : { stringValue: String(v) }, ...extra });
 const rowOf = (values, extra) => ({ values: values.map((v) => cell(v, extra)) });
+/** Writes values and leaves the look of the cells alone. An empty value clears the cell. Text can never run as a formula. */
+const cells = (sheetId, row, columnIndex, values) => ({ updateCells: {
+  start: { sheetId, rowIndex: row - 1, columnIndex }, fields: 'userEnteredValue',
+  rows: values.map((r) => ({ values: r.map((v) => (v === '' ? {} : cell(v))) })),
+} });
 const BOLD = { userEnteredFormat: { textFormat: { bold: true } } };
 const ROWS = 1000;
 
@@ -124,6 +129,37 @@ function readClient(r) {
   };
 }
 
+/* ---------------- owner's settings and plans ---------------- */
+const whole = (v, min, max) => { const n = Number(v); return String(v).trim() !== '' && Number.isInteger(n) && n >= min && n <= max ? n : null; };
+/** What the app may change, and the rule for each. Returns the value to put in the sheet. */
+const RULES = {
+  gym: (v) => need(str(v).trim().slice(0, 80), 'Please enter your gym name.'),
+  owner: (v) => need(str(v).trim().slice(0, 80), 'Please enter your name.'),
+  ownerPhone: (v, s) => { const p = cleanPhone(v, s.cc); return need(p.length >= 10 && p.length <= 15 && p, 'Please enter a valid WhatsApp number.'); },
+  ownerEmail: (v) => { const m = str(v).trim(); return need(m.length <= 200 && /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;"]+$/.test(m) && m, 'Please enter a valid email address.'); },
+  remindDays: (v) => need(whole(v, 1, 30), 'Reminder days must be from 1 to 30.'),
+  reportHour: (v) => { const h = whole(v, 0, 23); if (h === null) throw new AppError('Please pick an hour.'); return h; },
+};
+function need(v, message) { if (!v) throw new AppError(message); return v; }
+const CHANGED = 'This was changed somewhere else meanwhile. Check the new value and try again.';
+export const MAX_PLANS = 12;
+
+function cleanPlans(list) {
+  if (!Array.isArray(list) || !list.length) throw new AppError('Keep at least one plan.');
+  if (list.length > MAX_PLANS) throw new AppError(`You can have up to ${MAX_PLANS} plans.`);
+  const plans = list.map((p) => {
+    const name = need(str(p && p.name).trim().slice(0, 40), 'Please enter a plan name.');
+    const months = need(whole(p.months, 1, 60), 'Months must be a whole number from 1 to 60.');
+    const price = Number(p.price);
+    if (str(p.price).trim() === '' || !(price >= 0 && price <= 1e7)) throw new AppError('Please enter a valid price.');
+    return { name, months, price };
+  });
+  const names = plans.map((p) => p.name.toLowerCase());
+  const twin = plans.find((p, i) => names.indexOf(names[i]) !== i);
+  if (twin) throw new AppError(`You already have a plan called ${twin.name}.`);
+  return plans;
+}
+
 export class GymSheet {
   /** `info` is the tab list from an earlier visit. It rarely changes, so remembering it saves a trip to Google. */
   constructor(token, id, email, info) { this.t = token; this.id = id; this.email = email; this.info = info; }
@@ -137,14 +173,16 @@ export class GymSheet {
     const [clients, ...rest] = await readRanges(this.t, this.id, ['Clients!A2:M', ...extra.map((t) => t + '!A2:C')]);
     const get = (t) => (extra.includes(t) ? rest[extra.indexOf(t)] : []);
     this.rows = clients;
-    this.settings = readSettings(get('Settings'), this.email);
-    this.plans = readPlans(get('Plans'));
+    this.settingRows = get('Settings');
+    this.planRows = get('Plans');
+    this.settings = readSettings(this.settingRows, this.email);
+    this.plans = readPlans(this.planRows);
     return this;
   }
   data() {
     const s = this.settings;
     return {
-      settings: { gym: s.gym, owner: s.owner, ownerPhone: s.ownerPhone, cc: s.cc, cur: s.cur, remindDays: s.remindDays, reportHour: s.reportHour, hasEmail: !!s.ownerEmail, live: true },
+      settings: { gym: s.gym, owner: s.owner, ownerPhone: s.ownerPhone, ownerEmail: s.ownerEmail, cc: s.cc, cur: s.cur, remindDays: s.remindDays, reportHour: s.reportHour, hasEmail: !!s.ownerEmail, live: true },
       plans: this.plans, clients: this.clients(), today: today(),
     };
   }
@@ -167,7 +205,12 @@ export class GymSheet {
     const phone = cleanPhone(f.phone, this.settings.cc);
     if (!name) throw new AppError('Please enter the client name.');
     if (phone.length < 10) throw new AppError('Please enter a valid phone number.');
-    const plan = this.plan(f.plan);
+    let plan = this.plan(f.plan);
+    if (f.id) {
+      // Staying on the same plan keeps the months it was sold with, even if that plan has since changed or gone.
+      const now = readClient(this.rows[this.row(f.id) - 2]);
+      if (now.months && now.plan === f.plan) plan = { ...plan, name: now.plan, months: now.months };
+    }
     const start = parts(f.start) ? f.start : today();
     const amount = f.amount === '' || f.amount == null ? plan.price : Number(f.amount) || 0;
     const paid = f.payment === 'Paid';
@@ -211,6 +254,72 @@ export class GymSheet {
     if (!tab) throw new AppError('The "Clients" tab is missing from your Google Sheet.', 'sheet_missing');
     await deleteRow(this.t, this.id, tab.properties.sheetId, row);
     this.rows.splice(row - 2, 1);
+    return this.data();
+  }
+
+  /** Tab numbers are looked up again before a change, in case the owner rebuilt a tab. A missing tab is made. */
+  async tabFor(title, head, requests) {
+    this.info = await sheetInfo(this.t, this.id);
+    const tabs = this.info.sheets.map((s) => s.properties);
+    const tab = tabs.find((t) => t.title === title);
+    if (tab) return tab.sheetId;
+    const sheetId = Math.max(...tabs.map((t) => t.sheetId)) + 1;
+    this.info.sheets.push({ properties: { sheetId, title } });
+    requests.push({ addSheet: { properties: { sheetId, title } } }, cells(sheetId, 1, 0, [head]));
+    return sheetId;
+  }
+  /** `changes` is { key: { from, to } }. `from` is what the owner saw, so a newer change is never overwritten unseen. */
+  async saveSettings(changes) {
+    const keys = Object.keys(Object(changes));
+    if (!keys.length || keys.some((k) => !Object.hasOwn(RULES, k))) throw new AppError('Nothing to change.');
+    const next = {};
+    for (const k of keys) {
+      const { from, to } = Object(changes[k]);
+      next[k] = RULES[k](to, this.settings);
+      if (str(from) !== str(this.settings[k]) && str(next[k]) !== str(this.settings[k])) throw new AppError(CHANGED, 'changed');
+    }
+    const requests = [];
+    const sheetId = await this.tabFor('Settings', ['Setting', 'Value'], requests);
+    const rows = this.settingRows.map((r) => [...r]);
+    for (const k of keys) {
+      const label = Object.keys(SETTING_KEYS).find((l) => SETTING_KEYS[l] === k);
+      let i = rows.findLastIndex((r) => str(r[0]).trim() === label);
+      if (i < 0) i = rows.push([label]) - 1;
+      rows[i][1] = next[k];
+      requests.push(cells(sheetId, i + 2, 0, [[label, next[k]]]));
+    }
+    // The file in Google Drive carries the gym name too, unless the owner gave it a name of their own.
+    const title = this.info.properties && this.info.properties.title;
+    if (next.gym && title === this.settings.gym + ' · GymOS') requests.push({ updateSpreadsheetProperties: { properties: { title: next.gym + ' · GymOS' }, fields: 'title' } });
+    await batchUpdate(this.t, this.id, requests);
+    this.settingRows = rows;
+    this.settings = readSettings(rows, this.email);
+    return this.data();
+  }
+  /**
+   * Saves the whole plan list. `was` on each plan is its place in `seen`, the list the owner had on screen.
+   * A renamed plan is renamed on its members too. Members keep their own amount and end date.
+   */
+  async savePlans(list, seen) {
+    const plans = cleanPlans(list);
+    if (JSON.stringify(seen) !== JSON.stringify(this.plans)) throw new AppError(CHANGED, 'changed');
+    const names = new Map();
+    list.forEach((p, i) => { const old = this.plans[p.was]; if (old && old.name !== plans[i].name) names.set(old.name, plans[i].name); });
+    const requests = [];
+    const sheetId = await this.tabFor('Plans', ['Plan name', 'Months', 'Price'], requests);
+    const rows = plans.map((p) => [p.name, p.months, p.price]);
+    const blank = Array(Math.max(0, this.planRows.length - rows.length)).fill(['', '', '']);
+    requests.push(cells(sheetId, 2, 0, [...rows, ...blank]));
+    const moved = this.rows.map((r, i) => [i, names.get(str(r[3]).trim())]).filter(([, name]) => name);
+    if (moved.length) {
+      const clients = this.info.sheets.find((s) => s.properties.title === 'Clients');
+      if (!clients) throw new AppError('The "Clients" tab is missing from your Google Sheet.', 'sheet_missing');
+      for (const [i, name] of moved) requests.push(cells(clients.properties.sheetId, i + 2, 3, [[name]]));
+    }
+    await batchUpdate(this.t, this.id, requests);
+    for (const [i, name] of moved) this.rows[i][3] = name;
+    this.planRows = rows;
+    this.plans = plans;
     return this.data();
   }
   async markReminded(id) { await this.write(this.row(id), 'M', 'M', [nowSerial()]); return this.data(); }

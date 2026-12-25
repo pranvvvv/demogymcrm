@@ -357,3 +357,83 @@ test('WhatsApp sending is off without its settings', async () => {
   await cronAtReportHour();
   assert.equal(f.whatsapp.length, 0);
 });
+
+test('details changed in the app reach the sheet, the account and the morning report hour', async () => {
+  const cookie = await gym();
+  const s = [...f.sheets.values()][0], profile = f.profiles.get('user-g1');
+  const save = (changes) => act(cookie, 'saveSettings', changes);
+  const out = await save({ gym: { from: 'Iron Pulse', to: ' Steel House ' }, owner: { from: 'Asha Rao', to: 'Asha R' }, ownerPhone: { from: '919876543210', to: '+44 7700 900123' },
+    remindDays: { from: 3, to: 5 }, reportHour: { from: 7, to: 0 } });
+  assert.equal(out.ok, true, out.error);
+  const { gym: name, owner, ownerPhone, remindDays, reportHour } = out.data.settings;
+  assert.deepEqual([name, owner, ownerPhone, remindDays, reportHour], ['Steel House', 'Asha R', '447700900123', 5, 0]);
+  assert.deepEqual((await act(cookie, 'getData')).data, out.data);
+  assert.equal(s.tabs.Settings.rows.find((r) => r[0] === 'Gym name')[1], 'Steel House');
+  assert.equal(s.tabs.Settings.rows.length, 9);
+  assert.equal(s.title, 'Steel House · GymOS');
+  assert.deepEqual([profile.gym_name, profile.name, profile.whatsapp, f.google_connections.get('user-g1').report_hour], ['Steel House', 'Asha R', '447700900123', 0]);
+  assert.equal((await (await get('/api/me', cookie)).json()).data.gym, 'Steel House');
+  // Bad values and unknown settings change nothing.
+  for (const bad of [{ gym: { from: 'Steel House', to: ' ' } }, { ownerPhone: { from: '447700900123', to: '12' } }, { remindDays: { from: 5, to: 0 } }, { remindDays: { from: 5, to: 2.5 } }, { reportHour: { from: 0, to: 24 } },
+    { reportHour: { from: 0, to: '' } }, { ownerEmail: { from: 'owner@example.com', to: 'a@b.c, d@e.f' } }, { cc: { from: '91', to: '1' } }, { constructor: { from: '', to: '1' } }, {}, null])
+    assert.equal((await save(bad)).ok, false, JSON.stringify(bad));
+  // Changed in the sheet meanwhile: say so instead of writing over it.
+  s.tabs.Settings.rows.find((r) => r[0] === 'Gym name')[1] = 'Typed In Sheet';
+  assert.equal((await save({ gym: { from: 'Steel House', to: 'Mine' } })).code, 'changed');
+  assert.equal((await act(cookie, 'getData')).data.settings.gym, 'Typed In Sheet');
+  assert.equal(profile.gym_name, 'Typed In Sheet');
+  // A name that looks like a formula stays text, and a file the owner renamed keeps its name.
+  s.title = 'My own title';
+  assert.equal((await save({ gym: { from: 'Typed In Sheet', to: '=1+1' } })).data.settings.gym, '=1+1');
+  assert.equal(s.title, 'My own title');
+});
+
+test('plans can be changed, renamed, added and removed without touching what members pay', async () => {
+  const cookie = await gym();
+  const add = (name, plan) => act(cookie, 'saveClient', { name, phone: '9000000000', plan, start: '2026-12-01', payment: 'Paid' });
+  await add('Old Monthly', 'Monthly');
+  let d = (await add('Old Yearly', 'Yearly')).data;
+  const [m, y] = d.clients.map((c) => c.id);
+  const seen = d.plans, list = seen.map((p, was) => ({ ...p, was }));
+  // Swap two names, change a price, drop Half-yearly, add a new one.
+  const next = [{ ...list[0], name: 'Quarterly', price: 1200, months: 2 }, { ...list[1], name: 'Monthly' }, list[3], { name: 'Student', months: 1, price: 0 }];
+  const out = await act(cookie, 'savePlans', next, seen);
+  assert.equal(out.ok, true, out.error);
+  d = out.data;
+  assert.deepEqual(d.plans.map((p) => [p.name, p.months, p.price]), [['Quarterly', 2, 1200], ['Monthly', 3, 2700], ['Yearly', 12, 9000], ['Student', 1, 0]]);
+  assert.deepEqual((await act(cookie, 'getData')).data, d);
+  const one = (id) => d.clients.find((c) => c.id === id);
+  assert.deepEqual([one(m).plan, one(m).amount, one(m).expiry, one(y).plan], ['Quarterly', 1000, '2026-12-31', 'Yearly']);
+  // Editing a member keeps the end date they paid for. Renewing uses the new price and length.
+  d = (await act(cookie, 'saveClient', { id: m, name: 'New Name', phone: '9000000000', plan: 'Quarterly', start: '2026-12-01', amount: 1000, payment: 'Paid' })).data;
+  assert.deepEqual([one(m).months, one(m).expiry], [1, '2026-12-31']);
+  d = (await act(cookie, 'renewClient', m, 'Quarterly', '2027-01-01', 'Paid')).data;
+  assert.deepEqual([one(m).amount, one(m).expiry], [1200, '2027-02-28']);
+  // A shorter list leaves nothing behind, and a member on a removed plan stays on it.
+  d = (await act(cookie, 'savePlans', [{ ...d.plans[0], was: 0 }], d.plans)).data;
+  assert.equal(d.plans.length, 1);
+  assert.equal((await act(cookie, 'getData')).data.plans.length, 1);
+  d = (await act(cookie, 'saveClient', { id: y, name: 'Still Yearly', phone: '9000000000', plan: 'Yearly', start: '2026-12-01', amount: 9000, payment: 'Paid' })).data;
+  assert.deepEqual([one(y).plan, one(y).expiry], ['Yearly', '2027-11-30']);
+  const p = d.plans[0];
+  for (const bad of [[], [{ ...p, name: '' }], [{ ...p, months: 0 }], [{ ...p, months: 1.5 }], [{ ...p, price: -1 }], [{ ...p, price: '' }], [p, { ...p, name: p.name.toUpperCase() }], Array(13).fill(p), null])
+    assert.equal((await act(cookie, 'savePlans', bad, d.plans)).ok, false, JSON.stringify(bad));
+  assert.equal((await act(cookie, 'savePlans', [p], [])).code, 'changed');
+  f.batchDown = true;
+  assert.equal((await act(cookie, 'savePlans', [{ ...p, price: 5 }], d.plans)).ok, false);
+  f.batchDown = false;
+  assert.equal((await act(cookie, 'getData')).data.plans[0].price, 1200);
+});
+
+test('a sheet without Settings and Plans tabs gets them on the first change', async () => {
+  const { cookie } = await signIn();
+  const id = 'existing_sheet_0123456789';
+  f.sheets.set(id, { owner: 'at-g1', tabs: { Clients: { id: 7, rows: [HEADERS] } } });
+  await post('/api/use-sheet', cookie, { id });
+  assert.equal((await act(cookie, 'saveSettings', { gym: { from: 'My Gym', to: 'Named' } })).data.settings.gym, 'Named');
+  const { plans } = (await act(cookie, 'getData')).data;
+  assert.equal((await act(cookie, 'savePlans', plans.map((p, was) => ({ ...p, was, price: p.price + 1 })), plans)).ok, true);
+  const d = (await act(cookie, 'getData')).data;
+  assert.deepEqual([d.settings.gym, d.plans.map((p) => p.price)], ['Named', [1001, 2701, 5001, 9001]]);
+  assert.deepEqual(Object.keys(f.sheets.get(id).tabs), ['Clients', 'Settings', 'Plans']);
+});
