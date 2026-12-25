@@ -192,7 +192,7 @@ V.home=()=>{
         <div class="kpi"><b data-pre="${esc(cur())}" data-n="${s.collected}">${cur()}${money(s.collected)}</b><span>Collected this month</span></div>
       </div>
       <div class="actions" style="margin-top:12px">
-        ${S.settings.ownerPhone?'<a class="btn wa" target="_blank" rel="noopener" href="'+esc(waUrl(S.settings.ownerPhone,reportText()))+'">'+WA_ICON+'Send to my WhatsApp</a>':''}
+        ${s.pending.length?'<button class="btn hot" data-act="collect">Collect payments</button>':''}
         <a class="btn" href="#report">Full report</a>
       </div>
     </section>
@@ -332,6 +332,17 @@ function closeSheet(){
   const drop=()=>{if(y0===null)return;y0=null;s.classList.remove('held');if(dy>(side?90:130)||(dy>20&&speed>.5))closeSheet();s.style.removeProperty('--drag')};
   s.addEventListener('touchend',drop);s.addEventListener('touchcancel',drop);
 }
+/* Everyone who still has to pay: ask on WhatsApp, or tick them off once the money is in. */
+function collectRow(c){
+  return '<div class="row"><button class="who" data-open="'+esc(c.id)+'"><b>'+esc(c.name)+'</b><span>'+esc(cur()+money(c.amount)+' · '+c.plan)+'</span></button>'+
+    waBtn(c,'pay','Ask').replace('Sent today','Sent')+'<button class="btn sm" data-act="got" data-id="'+esc(c.id)+'" aria-label="Mark '+esc(c.name)+' as paid">Paid</button></div>';
+}
+function collect(){
+  const s=stats(),n=s.pending.length;
+  openSheet('<div class="collect"><h2>Collect payments</h2>'+(n?
+    '<p class="sub">'+cur()+money(s.due)+' from '+(n===1?'1 member':n+' members')+'. Ask opens WhatsApp with the message ready.</p><div class="list">'+paged('collect',s.pending.sort((a,b)=>b.amount-a.amount),collectRow)+'</div>':
+    barbell('rack')+'<p class="empty">Everyone has paid.</p>')+'<button class="btn block" data-act="close">Done</button></div>');
+}
 function member(id,justPaid){
   const c=info(S.clients.find(x=>x.id===id)||{});if(!c.id)return;
   const k=kindOf(c);
@@ -429,6 +440,7 @@ function chrome(v){
 /* New data arrived while the owner may be typing: keep the search box as it is. The member card is outside the page, so it stays too. */
 function refresh(){
   if(gated||!ready)return;
+  if($('#scrim.on .collect'))collect();
   document.body.classList.remove('roll');$('#view').classList.remove('enter');
   const v=view();
   const q=$('#q');
@@ -521,8 +533,8 @@ function bindForm(){
 document.addEventListener('click',e=>{
   const t=e.target.closest('[data-open],[data-act],[data-f],[data-remind],[data-more],#copy,#mail');if(!t)return;
   if(t.dataset.remind){const id=t.dataset.remind;const inQueue=!!t.closest('.queue');
-    setTimeout(()=>{run('markReminded',[id]).catch(()=>{});if(inQueue)queueNext();else if($('#scrim').classList.contains('on')&&$('#sheet').querySelector('[data-act]'))member(id)},400);return}
-  if(t.dataset.more){const k=t.dataset.more;shown[k]=(shown[k]||PAGE)+PAGE;if(k==='members')$('#mlist').innerHTML=memberList();else{const y=scrollY;render();scrollTo(0,y)}return}
+    setTimeout(()=>{run('markReminded',[id]).catch(()=>{});if(inQueue)queueNext();else if($('#scrim').classList.contains('on')&&$('#sheet').querySelector('[data-act]')&&!$('#sheet .collect'))member(id)},400);return}
+  if(t.dataset.more){const k=t.dataset.more;shown[k]=(shown[k]||PAGE)+PAGE;if(k==='members')$('#mlist').innerHTML=memberList();else if(k==='collect')collect();else{const y=scrollY;render();scrollTo(0,y)}return}
   if(t.dataset.open){member(t.dataset.open);return}
   if(t.dataset.f){filter=t.dataset.f;shown.members=PAGE;document.querySelectorAll('[data-f]').forEach(c=>c.setAttribute('aria-pressed',c===t));slidePill(true);$('#mlist').innerHTML=memberList();return}
   if(t.id==='copy'){navigator.clipboard?.writeText(reportText()).then(()=>toast('Report copied'),()=>toast('Select the text to copy'));return}
@@ -531,6 +543,8 @@ document.addEventListener('click',e=>{
   if(a==='close'){closeSheet();if(t.hash===location.hash)scrollTo(0,0);return}
   if(a==='add'){if(editId){editId='';form=null}addCard();return}
   if(a==='paid'){tryRun('markPaid',[id],'Marked as paid');member(id,true)}
+  if(a==='collect')collect();
+  if(a==='got'){if(t.dataset.sure){tryRun('markPaid',[id],'Marked as paid');$('#sheet').focus({preventScroll:true})}else{t.dataset.sure='1';t.classList.add('ink');t.textContent='Sure?'}}
   if(a==='queue')startQueue();
   if(a==='skip')queueNext();
   if(a==='alerts')toggleAlerts(t);
