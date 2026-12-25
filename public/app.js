@@ -870,6 +870,8 @@ function gate(name,msg){
       document.querySelectorAll('[data-kind]').forEach(o=>o.setAttribute('aria-pressed',o===b));
       const t=b.dataset.kind==='trainer';$('#s-name').textContent=t?'Your name or business name':'Gym name';$('#s-gym').placeholder=t?'e.g. Arjun Rao Fitness':'e.g. Iron Pulse Fitness';
     });
+    let from='';try{from=sessionStorage.getItem('gymos-for')}catch{} // came from "Start as a trainer" on the home page
+    if(from==='trainer')$('[data-kind=trainer]').click();
   }
 }
 function gateError(m){const e=$('#gerr');if(e){e.textContent=m;e.hidden=false}else toast(m)}
