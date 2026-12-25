@@ -5,7 +5,7 @@
  *   /auth/google    sign in with Google and allow Sheets, in one step
  *   /api/*          account, sheet setup and gym actions
  *   /api/health     used after each deploy to decide whether to roll back
- *   cron            morning alerts, trial emails, report emails and WhatsApp test reminders
+ *   cron            morning alerts, trial emails and WhatsApp test reminders
  * Settings are listed in SAAS-SETUP.md.
  */
 import { b64url, hex, open, randomToken, seal, sha256 } from './crypto.js';
@@ -122,7 +122,6 @@ async function api(request, env, url, note) {
       googleOk: !!a.google.refresh_token_enc, sheetUrl: id ? 'https://docs.google.com/spreadsheets/d/' + id + '/edit' : null,
       access: accessOf(a.sub), plans: plansFor(a.kind), warnDays: TRIAL_WARN_DAYS,
       billing: false, // turns on when Razorpay is connected
-      email_reports: canEmail(env),
       picker: env.GOOGLE_API_KEY && env.GOOGLE_APP_ID ? { key: env.GOOGLE_API_KEY, appId: env.GOOGLE_APP_ID } : null,
     } });
   }
@@ -147,7 +146,6 @@ async function api(request, env, url, note) {
   if (path === '/api/push-off') return run('pushOff', body.endpoint);
   if (path === '/api') {
     note.action = String(body.action).slice(0, 30);
-    if (body.action === 'sendReportNow') return run('report', url.origin);
     const once = request.headers.get('idempotency-key') || '';
     return run('action', String(body.action), Array.isArray(body.args) ? body.args : [], /^[\w-]{16,64}$/.test(once) ? once : undefined);
   }

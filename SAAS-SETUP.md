@@ -30,7 +30,7 @@ Workers & Pages > gymcrm > Settings > Variables and secrets.
 | `GOOGLE_CLIENT_SECRET` | Secret | From step 2 |
 | `GOOGLE_API_KEY`, `GOOGLE_APP_ID` | Text | Optional. The API key, and the Google Cloud project **number** |
 | `APP_URL` | Text | `APP`, used by the morning alert, email and WhatsApp test |
-| `RESEND_API_KEY` | Secret | For morning and trial emails. A **Sending access** key from Resend. Nothing is emailed until this is set |
+| `RESEND_API_KEY` | Secret | For free trial and plan emails only. A **Sending access** key from Resend. Nothing is emailed until this is set |
 | `EMAIL_FROM` | Text | For example `GymOS <hello@yourdomain.com>`, on a domain verified in Resend. A workers.dev address cannot send email |
 
 `GAS_URL` and `GAS_KEY` belong to the old version and can be deleted after launch.

@@ -19,9 +19,9 @@ const PLAN_HEAD = ['Plan name', 'Months', 'Price', 'Sessions'];
 const DEFAULT_PLANS = [['12 sessions', 1, 8400, 12], ['16 sessions', 1, 10400, 16], ['36 sessions', 3, 23400, 36], ['Monthly', 1, 8000, 0]];
 const KEEP_DAYS = 60, KEEP_PROGRESS = 60;
 
-export function newTrainerDoc({ gym, owner, whatsapp, email }) {
+export function newTrainerDoc({ gym, owner, whatsapp }) {
   const settings = [['Business name', gym], ['Business type', 'Trainer'], ['Owner name', owner || gym], ['Owner WhatsApp (with country code)', whatsapp],
-    ['Owner email (daily report)', email], ['Country code', '91'], ['Currency symbol', '₹'], ['Remind days before expiry', '3'],
+    ['Country code', '91'], ['Currency symbol', '₹'], ['Remind days before expiry', '3'],
     ['Remind when sessions left', '2'], ['Cancel notice (hours)', '12'], ['Daily report hour (0-23)', '6']];
   return {
     properties: { title: gym + ' · GymOS', timeZone: 'Asia/Kolkata', locale: 'en_GB' },
@@ -36,12 +36,12 @@ export function newTrainerDoc({ gym, owner, whatsapp, email }) {
 }
 
 /** Opens a sheet as what it says it is. The tab list already tells in all but odd cases, so this is one trip. */
-export async function openAnySheet(token, id, email, known) {
+export async function openAnySheet(token, id, known) {
   const info = known || await sheetInfo(token, id);
   const Guess = info.sheets.some((s) => s.properties.title === LOG) ? TrainerSheet : GymSheet;
-  const sheet = await new Guess(token, id, email, info).load();
+  const sheet = await new Guess(token, id, info).load();
   const Kind = sheet.settings.type === 'trainer' ? TrainerSheet : GymSheet;
-  return Kind === Guess ? sheet : new Kind(token, id, email, info).load();
+  return Kind === Guess ? sheet : new Kind(token, id, info).load();
 }
 
 /** '07:30', also when somebody typed 7:30 or 7:30 PM in the sheet and Google turned it into part of a day. */
@@ -180,11 +180,4 @@ export class TrainerSheet extends GymSheet {
     this.sort();
     return this.data();
   }
-}
-
-/** Totals for the morning email. */
-export function trainerCounts(d) {
-  const all = d.clients.map((c) => ({ ...c, ...standing(c, d.sessions, d.today, d.settings) })), pending = all.filter((c) => c.payment !== 'Paid');
-  return { active: all.filter((c) => c.st !== 'over').length, soon: all.filter((c) => c.st === 'soon').length, expired: all.filter((c) => c.st === 'over').length,
-    pending: pending.length, due: pending.reduce((a, c) => a + c.amount, 0), today: schedule(d, d.today, d.today).filter((s) => s.status === 'Planned').length };
 }

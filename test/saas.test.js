@@ -22,7 +22,7 @@ test('date and phone rules match the current app (Code.gs)', () => {
   }
   for (const p of ['98765 43210', '+91 98765-43210', '09876543210', '12', '', null]) assert.equal(cleanPhone(p, '91'), old.api.cleanPhone_(p, '91'));
   assert.deepEqual(HEADERS, [...old.api.HEADERS]);
-  const plans = newSheetDoc({ gym: 'x', whatsapp: '1', email: 'e' }).sheets[2].data[0].rowData.slice(1).map((r) => r.values.map((v) => v.userEnteredValue.stringValue ?? v.userEnteredValue.numberValue));
+  const plans = newSheetDoc({ gym: 'x', whatsapp: '1' }).sheets[2].data[0].rowData.slice(1).map((r) => r.values.map((v) => v.userEnteredValue.stringValue ?? v.userEnteredValue.numberValue));
   assert.equal(JSON.stringify(plans), JSON.stringify(old.api.DEFAULT_PLANS));
 });
 
@@ -178,23 +178,17 @@ test('an existing GymOS sheet can be used, a different one is refused', async ()
   assert.equal((await post('/api/use-sheet', cookie, { id })).ok, false);
 });
 
-test('morning report: totals only, once a day, retried when email is down', async () => {
+test('daily use of the app is never emailed, and the morning is done once a day', async () => {
   const cookie = await gym();
   await act(cookie, 'saveClient', { name: 'Private Person', phone: '9222222222', start: today(), payment: 'Pending' });
   const g = f.google_connections.get('user-g1');
   assert.equal(g.last_report_date, today()); // a gym that joins today starts tomorrow
-  const cron = async () => (await mf.getWorker()).scheduled({ cron: '*/10 * * * *' });
   Object.assign(g, { report_hour: hourNow(), last_report_date: '2026-01-01' });
   [...f.sheets.values()][0].tabs.Settings.rows.find((r) => r[0].startsWith('Daily'))[1] = String(hourNow());
-  f.emailDown = true; await cron();
-  assert.equal(g.last_report_date, '2026-01-01');
-  f.emailDown = false; await cron(); await cron();
-  assert.equal(f.emails.length, 1);
-  assert.deepEqual(f.emails[0].to, ['owner@example.com']);
-  assert.match(f.emails[0].subject, /Iron Pulse .* 1 active, 0 ending soon, 1 unpaid/);
-  assert.ok(!/Private|9222222222/.test(JSON.stringify(f.emails[0])));
-  // "Email me now" is limited so it cannot be used to flood an inbox.
-  assert.match((await act(cookie, 'sendReportNow')).error, /already sent/);
+  await (await mf.getWorker()).scheduled({ cron: '*/10 * * * *' });
+  assert.equal(g.last_report_date, today());
+  assert.equal((await act(cookie, 'sendReportNow')).error, 'Unknown action');
+  assert.equal(f.emails.length, 0); // email is switched on here, and still nothing is sent
 });
 
 test('the same save sent twice is done once', async () => {
@@ -320,13 +314,13 @@ test('details changed in the app reach the sheet, the account and the morning re
   assert.deepEqual([name, owner, ownerPhone, remindDays, reportHour], ['Steel House', 'Asha R', '447700900123', 5, 0]);
   assert.deepEqual((await act(cookie, 'getData')).data, out.data);
   assert.equal(s.tabs.Settings.rows.find((r) => r[0] === 'Gym name')[1], 'Steel House');
-  assert.equal(s.tabs.Settings.rows.length, 9);
+  assert.equal(s.tabs.Settings.rows.length, 8);
   assert.equal(s.title, 'Steel House · GymOS');
   assert.deepEqual([profile.gym_name, profile.name, profile.whatsapp, f.google_connections.get('user-g1').report_hour], ['Steel House', 'Asha R', '447700900123', 0]);
   assert.equal((await (await get('/api/me', cookie)).json()).data.gym, 'Steel House');
   // Bad values and unknown settings change nothing.
   for (const bad of [{ gym: { from: 'Steel House', to: ' ' } }, { ownerPhone: { from: '447700900123', to: '12' } }, { remindDays: { from: 5, to: 0 } }, { remindDays: { from: 5, to: 2.5 } }, { reportHour: { from: 0, to: 24 } },
-    { reportHour: { from: 0, to: '' } }, { ownerEmail: { from: 'owner@example.com', to: 'a@b.c, d@e.f' } }, { cc: { from: '91', to: '1' } }, { constructor: { from: '', to: '1' } }, {}, null])
+    { reportHour: { from: 0, to: '' } }, { ownerEmail: { from: '', to: 'a@b.c' } }, { cc: { from: '91', to: '1' } }, { constructor: { from: '', to: '1' } }, {}, null])
     assert.equal((await save(bad)).ok, false, JSON.stringify(bad));
   // Changed in the sheet meanwhile: say so instead of writing over it.
   s.tabs.Settings.rows.find((r) => r[0] === 'Gym name')[1] = 'Typed In Sheet';

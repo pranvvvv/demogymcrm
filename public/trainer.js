@@ -357,7 +357,7 @@ export function trainerDemo(Demo,ymd){
         const s=new Date(+start.slice(0,4),start.slice(5,7)-1+p.months,+start.slice(8)-1);
         return{id,name,phone:'9155501'+String(10000+i*37),plan:p.name,months:p.months,amount:p.price,start,expiry:ymd(s),payment:pay,paidOn:pay==='Paid'?start:'',notes:note,created:start,reminded:'',sessions:p.sessions,usedBefore:0,pack:1,days,time,daysFrom:start};
       });
-      return{settings:{gym:'Arjun Rao Fitness',owner:'Arjun Rao',ownerEmail:'',ownerPhone:'915550000000',cc:'91',cur:'₹',remindDays:3,reportHour:6,hasEmail:false,live:false,type:'trainer',lowSessions:2,cancelHours:12},plans,clients,sessions,progress};
+      return{settings:{gym:'Arjun Rao Fitness',owner:'Arjun Rao',ownerPhone:'915550000000',cc:'91',cur:'₹',remindDays:3,reportHour:6,live:false,type:'trainer',lowSessions:2,cancelHours:12},plans,clients,sessions,progress};
     },
     saveClient(f){
       const was=f.id&&{...this.find(f.id)};Demo.saveClient.call(this,f);

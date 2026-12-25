@@ -8,7 +8,7 @@ export const HEADERS = ['ID', 'Name', 'Phone', 'Plan', 'Months', 'Amount', 'Star
   'Payment', 'Paid On', 'Notes', 'Created At', 'Last Reminder'];
 const SETTING_KEYS = {
   'Gym name': 'gym', 'Owner name': 'owner', 'Owner WhatsApp (with country code)': 'ownerPhone',
-  'Owner email (daily report)': 'ownerEmail', 'Country code': 'cc', 'Currency symbol': 'cur',
+  'Country code': 'cc', 'Currency symbol': 'cur',
   'Remind days before expiry': 'remindDays', 'Daily report hour (0-23)': 'reportHour',
   // Only in a trainer's sheet, see trainer.js. A sheet without a business type belongs to a gym.
   'Business name': 'gym', 'Business type': 'type', 'Remind when sessions left': 'lowSessions', 'Cancel notice (hours)': 'cancelHours',
@@ -80,9 +80,9 @@ export function clientsTab(headers, formats) {
 export const CLIENT_FORMATS = { 2: TEXT, 6: DATE, 7: DATE, 9: DATE, 11: DATE, 12: DATE };
 
 /** A ready-made spreadsheet with the same three tabs and look as the original. */
-export function newSheetDoc({ gym, owner, whatsapp, email }) {
+export function newSheetDoc({ gym, owner, whatsapp }) {
   const settings = [['Gym name', gym], ['Owner name', owner || 'Owner'], ['Owner WhatsApp (with country code)', whatsapp],
-    ['Owner email (daily report)', email], ['Country code', '91'], ['Currency symbol', '₹'],
+    ['Country code', '91'], ['Currency symbol', '₹'],
     ['Remind days before expiry', '3'], ['Daily report hour (0-23)', '7']];
   return {
     properties: { title: gym + ' · GymOS', timeZone: 'Asia/Kolkata', locale: 'en_GB' },
@@ -105,13 +105,12 @@ export async function checkExistingSheet(token, id) {
 }
 
 /* ---------------- one gym ---------------- */
-export function readSettings(rows, fallbackEmail) {
-  const s = { gym: 'My Gym', owner: 'Owner', ownerPhone: '', ownerEmail: '', cc: '91', cur: '₹', remindDays: 3, reportHour: 7, type: 'gym', lowSessions: 2, cancelHours: 12 };
+export function readSettings(rows) {
+  const s = { gym: 'My Gym', owner: 'Owner', ownerPhone: '', cc: '91', cur: '₹', remindDays: 3, reportHour: 7, type: 'gym', lowSessions: 2, cancelHours: 12 };
   for (const r of rows) {
     const k = SETTING_KEYS[String(r[0] ?? '').trim()];
     if (k && String(r[1] ?? '').trim() !== '') s[k] = String(r[1]).trim();
   }
-  s.ownerEmail = s.ownerEmail || fallbackEmail || '';
   s.cc = s.cc.replace(/\D/g, '');
   s.ownerPhone = s.ownerPhone.replace(/\D/g, '');
   if (s.ownerPhone.length < 10) s.ownerPhone = '';
@@ -144,7 +143,6 @@ export const RULES = {
   gym: (v) => need(str(v).trim().slice(0, 80), 'Please enter your gym name.'),
   owner: (v) => need(str(v).trim().slice(0, 80), 'Please enter your name.'),
   ownerPhone: (v, s) => { const p = cleanPhone(v, s.cc); return need(p.length >= 10 && p.length <= 15 && p, 'Please enter a valid WhatsApp number.'); },
-  ownerEmail: (v) => { const m = str(v).trim(); return need(m.length <= 200 && /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;"]+$/.test(m) && m, 'Please enter a valid email address.'); },
   remindDays: (v) => need(whole(v, 1, 30), 'Reminder days must be from 1 to 30.'),
   reportHour: (v) => { const h = whole(v, 0, 23); if (h === null) throw new AppError('Please pick an hour.'); return h; },
 };
@@ -170,7 +168,7 @@ export function cleanPlans(list) {
 
 export class GymSheet {
   /** `info` is the tab list from an earlier visit. It rarely changes, so remembering it saves a trip to Google. */
-  constructor(token, id, email, info) { this.t = token; this.id = id; this.email = email; this.info = info; }
+  constructor(token, id, info) { this.t = token; this.id = id; this.info = info; }
 
   /* What a trainer's sheet does differently is changed in trainer.js. */
   lastColumn = 'M';
@@ -200,7 +198,7 @@ export class GymSheet {
     this.read(get);
     this.settingRows = get('Settings');
     this.planRows = get('Plans');
-    this.settings = readSettings(this.settingRows, this.email);
+    this.settings = readSettings(this.settingRows);
     this.plans = this.readPlans(this.planRows);
     return this;
   }
@@ -209,7 +207,7 @@ export class GymSheet {
   data() {
     const s = this.settings;
     return {
-      settings: { gym: s.gym, owner: s.owner, ownerPhone: s.ownerPhone, ownerEmail: s.ownerEmail, cc: s.cc, cur: s.cur, remindDays: s.remindDays, reportHour: s.reportHour, hasEmail: !!s.ownerEmail, live: true, type: s.type },
+      settings: { gym: s.gym, owner: s.owner, ownerPhone: s.ownerPhone, cc: s.cc, cur: s.cur, remindDays: s.remindDays, reportHour: s.reportHour, live: true, type: s.type },
       plans: this.plans, clients: this.clients(), today: today(),
     };
   }
@@ -328,7 +326,7 @@ export class GymSheet {
     if (next.gym && title === this.settings.gym + ' · GymOS') requests.push({ updateSpreadsheetProperties: { properties: { title: next.gym + ' · GymOS' }, fields: 'title' } });
     await batchUpdate(this.t, this.id, requests);
     this.settingRows = rows;
-    this.settings = readSettings(rows, this.email);
+    this.settings = readSettings(rows);
     return this.data();
   }
   /**
@@ -365,16 +363,4 @@ export class GymSheet {
 export function needReminder({ clients, today: t, settings }) {
   return clients.filter((c) => c.expiry && c.expiry >= t && t >= addDays(c.expiry, -settings.remindDays) &&
     !(c.reminded && c.reminded >= addDays(c.expiry, -settings.remindDays)));
-}
-export function reportCounts(data) {
-  const t = parts(data.today).getTime();
-  const days = (c) => (parts(c.expiry) ? Math.round((parts(c.expiry).getTime() - t) / 864e5) : -9999);
-  const pending = data.clients.filter((c) => c.payment !== 'Paid');
-  return {
-    active: data.clients.filter((c) => days(c) >= 0).length,
-    soon: data.clients.filter((c) => days(c) >= 0 && days(c) <= data.settings.remindDays).length,
-    expired: data.clients.filter((c) => days(c) < 0).length,
-    pending: pending.length,
-    due: pending.reduce((a, c) => a + c.amount, 0),
-  };
 }
