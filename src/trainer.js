@@ -19,9 +19,9 @@ const PLAN_HEAD = ['Plan name', 'Months', 'Price', 'Sessions'];
 const DEFAULT_PLANS = [['12 sessions', 1, 8400, 12], ['16 sessions', 1, 10400, 16], ['36 sessions', 3, 23400, 36], ['Monthly', 1, 8000, 0]];
 const KEEP_DAYS = 60, KEEP_PROGRESS = 60;
 
-export function newTrainerDoc({ gym, owner, whatsapp }) {
+export function newTrainerDoc({ gym, owner, whatsapp, email }) {
   const settings = [['Business name', gym], ['Business type', 'Trainer'], ['Owner name', owner || gym], ['Owner WhatsApp (with country code)', whatsapp],
-    ['Country code', '91'], ['Currency symbol', '₹'], ['Remind days before expiry', '3'],
+    ['Owner email (daily report)', email], ['Country code', '91'], ['Currency symbol', '₹'], ['Remind days before expiry', '3'],
     ['Remind when sessions left', '2'], ['Cancel notice (hours)', '12'], ['Daily report hour (0-23)', '6']];
   return {
     properties: { title: gym + ' · GymOS', timeZone: 'Asia/Kolkata', locale: 'en_GB' },
@@ -36,12 +36,12 @@ export function newTrainerDoc({ gym, owner, whatsapp }) {
 }
 
 /** Opens a sheet as what it says it is. The tab list already tells in all but odd cases, so this is one trip. */
-export async function openAnySheet(token, id, known) {
+export async function openAnySheet(token, id, email, known) {
   const info = known || await sheetInfo(token, id);
   const Guess = info.sheets.some((s) => s.properties.title === LOG) ? TrainerSheet : GymSheet;
-  const sheet = await new Guess(token, id, info).load();
+  const sheet = await new Guess(token, id, email, info).load();
   const Kind = sheet.settings.type === 'trainer' ? TrainerSheet : GymSheet;
-  return Kind === Guess ? sheet : new Kind(token, id, info).load();
+  return Kind === Guess ? sheet : new Kind(token, id, email, info).load();
 }
 
 /** '07:30', also when somebody typed 7:30 or 7:30 PM in the sheet and Google turned it into part of a day. */

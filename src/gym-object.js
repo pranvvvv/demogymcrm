@@ -70,7 +70,7 @@ export class Gym extends DurableObject {
     if (!id) throw new AppError('Set up your Google Sheet first.', 'setup');
     const token = await this.token(account);
     const info = this.tabs && this.tabs.id === id && this.tabs.until > Date.now() ? this.tabs.info : undefined;
-    const load = (known) => openAnySheet(token, id, known);
+    const load = (known) => openAnySheet(token, id, account.email, known);
     // A remembered tab may have been renamed since, so check the list again before giving up.
     const sheet = await load(info).catch((err) => { if (info) return load(); throw err; });
     if (sheet.info !== info) this.tabs = { id, info: sheet.info, until: Date.now() + TABS_MS };
@@ -123,7 +123,7 @@ export class Gym extends DurableObject {
       const gone = await this.sheet(account).then(() => false, (e) => { if (e.code === 'sheet_missing') return true; throw e; });
       if (!gone) return null;
     }
-    const made = await createSheet(await this.token(account), (type === 'trainer' ? newTrainerDoc : newSheetDoc)({ gym, owner: account.name, whatsapp: phone }));
+    const made = await createSheet(await this.token(account), (type === 'trainer' ? newTrainerDoc : newSheetDoc)({ gym, owner: account.name, whatsapp: phone, email: account.email }));
     await this.saveGoogle(account, { spreadsheet_id: made.spreadsheetId, report_hour: 7, last_report_date: today() });
     await updateProfile(this.env, account.id, { gym_name: gym, whatsapp: phone, kind: type });
     return null;
@@ -133,7 +133,7 @@ export class Gym extends DurableObject {
     if (!/^[\w-]{20,}$/.test(String(id))) throw new AppError('Please pick a Google Sheet.');
     const token = await this.token(account);
     await checkExistingSheet(token, id);
-    const { settings } = await openAnySheet(token, id);
+    const { settings } = await openAnySheet(token, id, account.email);
     await this.saveGoogle(account, { spreadsheet_id: id, report_hour: settings.reportHour, last_report_date: today() });
     await updateProfile(this.env, account.id, { gym_name: settings.gym, whatsapp: settings.ownerPhone, kind: settings.type });
     return null;

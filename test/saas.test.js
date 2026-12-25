@@ -22,7 +22,7 @@ test('date and phone rules match the current app (Code.gs)', () => {
   }
   for (const p of ['98765 43210', '+91 98765-43210', '09876543210', '12', '', null]) assert.equal(cleanPhone(p, '91'), old.api.cleanPhone_(p, '91'));
   assert.deepEqual(HEADERS, [...old.api.HEADERS]);
-  const plans = newSheetDoc({ gym: 'x', whatsapp: '1' }).sheets[2].data[0].rowData.slice(1).map((r) => r.values.map((v) => v.userEnteredValue.stringValue ?? v.userEnteredValue.numberValue));
+  const plans = newSheetDoc({ gym: 'x', whatsapp: '1', email: 'e' }).sheets[2].data[0].rowData.slice(1).map((r) => r.values.map((v) => v.userEnteredValue.stringValue ?? v.userEnteredValue.numberValue));
   assert.equal(JSON.stringify(plans), JSON.stringify(old.api.DEFAULT_PLANS));
 });
 
@@ -314,13 +314,13 @@ test('details changed in the app reach the sheet, the account and the morning re
   assert.deepEqual([name, owner, ownerPhone, remindDays, reportHour], ['Steel House', 'Asha R', '447700900123', 5, 0]);
   assert.deepEqual((await act(cookie, 'getData')).data, out.data);
   assert.equal(s.tabs.Settings.rows.find((r) => r[0] === 'Gym name')[1], 'Steel House');
-  assert.equal(s.tabs.Settings.rows.length, 8);
+  assert.equal(s.tabs.Settings.rows.length, 9);
   assert.equal(s.title, 'Steel House · GymOS');
   assert.deepEqual([profile.gym_name, profile.name, profile.whatsapp, f.google_connections.get('user-g1').report_hour], ['Steel House', 'Asha R', '447700900123', 0]);
   assert.equal((await (await get('/api/me', cookie)).json()).data.gym, 'Steel House');
   // Bad values and unknown settings change nothing.
   for (const bad of [{ gym: { from: 'Steel House', to: ' ' } }, { ownerPhone: { from: '447700900123', to: '12' } }, { remindDays: { from: 5, to: 0 } }, { remindDays: { from: 5, to: 2.5 } }, { reportHour: { from: 0, to: 24 } },
-    { reportHour: { from: 0, to: '' } }, { ownerEmail: { from: '', to: 'a@b.c' } }, { cc: { from: '91', to: '1' } }, { constructor: { from: '', to: '1' } }, {}, null])
+    { reportHour: { from: 0, to: '' } }, { ownerEmail: { from: 'owner@example.com', to: 'a@b.c, d@e.f' } }, { cc: { from: '91', to: '1' } }, { constructor: { from: '', to: '1' } }, {}, null])
     assert.equal((await save(bad)).ok, false, JSON.stringify(bad));
   // Changed in the sheet meanwhile: say so instead of writing over it.
   s.tabs.Settings.rows.find((r) => r[0] === 'Gym name')[1] = 'Typed In Sheet';

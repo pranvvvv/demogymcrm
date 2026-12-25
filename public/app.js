@@ -41,7 +41,7 @@ const Demo={
       const dS=pd(exp);const s=new Date(dS.getFullYear(),dS.getMonth()-p.months,dS.getDate()+1);
       return{id:'M'+(1001+i),name:r[0],phone:'9155500'+String(10000+i*37),plan:p.name,months:p.months,amount:p.price,start:ymd(s),expiry:exp,
         payment:r[3],paidOn:r[3]==='Paid'?ymd(s):'',notes:'',created:ymd(s),reminded:''}});
-    return{settings:{gym:'Iron Pulse Fitness',owner:'Arjun Rao',ownerPhone:'915550000000',cc:'91',cur:'₹',remindDays:3,reportHour:7,live:false},plans,clients};
+    return{settings:{gym:'Iron Pulse Fitness',owner:'Arjun Rao',ownerEmail:'',ownerPhone:'915550000000',cc:'91',cur:'₹',remindDays:3,reportHour:7,hasEmail:false,live:false},plans,clients};
   },
   out(){const d=this.load();return JSON.parse(JSON.stringify({...d,today:ymd(new Date())}))},
   find(id){const c=this.load().clients.find(c=>c.id===id);if(!c)throw new Error('Client not found');return c},
