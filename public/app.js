@@ -2,6 +2,7 @@ const WA_ICON='<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10
 const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 const DAY=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
 const $=s=>document.querySelector(s);
+const calm=matchMedia('(prefers-reduced-motion:reduce)');
 const esc=v=>String(v??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 const pad=n=>String(n).padStart(2,'0');
 const ymd=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
@@ -135,19 +136,43 @@ function paged(key,items,draw){
 function row(c,right){return '<button class="row" data-open="'+esc(c.id)+'"><span class="av '+c.st+'">'+esc(initials(c.name))+'</span><span class="who"><b>'+esc(c.name)+'</b><span>'+esc(c.plan)+' · till '+esc(short(c.expiry))+'</span></span>'+(right||'<span class="tags">'+stPill(c)+payPill(c)+'</span>')+'</button>'}
 function remRow(c,kind,label){return '<div class="row"><span class="av '+c.st+'">'+esc(initials(c.name))+'</span><button class="who" style="background:none;border:0;padding:0;text-align:left" data-open="'+esc(c.id)+'"><b>'+esc(c.name)+'</b><span>'+esc(kind==='pay'?cur()+money(c.amount)+' · '+c.plan:left(c)+' · '+short(c.expiry))+'</span></button>'+waBtn(c,kind,label)+'</div>'}
 
+/* A bumper plate with the gym's own name on it. The bright ring splits members into active, ending soon and expired. */
+function plate(s){
+  const up=G().toUpperCase().slice(0,26),fit=n=>Math.min(15,205/(n*.74)).toFixed(1),C=2*Math.PI*58,tot=Math.max(1,s.cs.length);
+  let at=0;const arc=(n,c)=>{const l=n/tot*C,o=at;at+=l;return n?'<circle class="ring" cx="100" cy="100" r="58" stroke="'+c+'" stroke-dasharray="'+Math.max(1,l-(n<tot?3:0)).toFixed(1)+' '+C.toFixed(1)+'" stroke-dashoffset="'+(-o).toFixed(1)+'"/>':''};
+  return '<div class="stand"><button class="plate" id="plate" type="button" aria-label="'+s.active.length+' active members"><span class="disc">'+Array.from({length:7},(_,i)=>'<i style="--z:'+(7-i)+'"></i>').join('')+
+  `<svg viewBox="0 0 200 200" aria-hidden="true"><defs>
+    <radialGradient id="pg" cx=".36" cy=".26" r=".9"><stop offset="0" stop-color="#ff8a68"/><stop offset=".45" stop-color="#f2522b"/><stop offset="1" stop-color="#b52f0d"/></radialGradient>
+    <linearGradient id="pr" x1="0" y1="0" x2=".7" y2="1"><stop offset="0" stop-color="#ffb49e"/><stop offset=".5" stop-color="#e2461e"/><stop offset="1" stop-color="#8e240a"/></linearGradient>
+    <linearGradient id="ps" x1="0" y1="0" x2=".6" y2="1"><stop offset="0" stop-color="#f4f4f7"/><stop offset=".5" stop-color="#8f8f99"/><stop offset="1" stop-color="#d5d5db"/></linearGradient>
+    <radialGradient id="pc" cx=".4" cy=".25" r=".95"><stop offset="0" stop-color="#4a4a53"/><stop offset="1" stop-color="#141417"/></radialGradient>
+    <path id="pt" d="M27 100a73 73 0 0 1 146 0"/><path id="pb" d="M17 100a83 83 0 0 0 166 0"/></defs>
+    <circle cx="100" cy="100" r="100" fill="url(#pr)"/><circle cx="100" cy="100" r="95" fill="url(#pg)"/>
+    <g text-anchor="middle" letter-spacing="1.2"><g fill="#7c1f08" transform="translate(0 1.3)"><text font-size="${fit(up.length)}"><textPath href="#pt" startOffset="50%">${esc(up)}</textPath></text><text font-size="12"><textPath href="#pb" startOffset="50%">ACTIVE MEMBERS</textPath></text></g>
+    <g fill="#fff"><text font-size="${fit(up.length)}"><textPath href="#pt" startOffset="50%">${esc(up)}</textPath></text><text font-size="12"><textPath href="#pb" startOffset="50%">ACTIVE MEMBERS</textPath></text></g></g>
+    <circle cx="100" cy="100" r="64" fill="#8e240a"/><g fill="none" stroke-width="7" transform="rotate(-90 100 100)">${arc(s.active.length-s.soon.length,'#fff')}${arc(s.soon.length,'#ffc24d')}${arc(s.expired.length,'#ff8fa0')}</g>
+    <circle cx="100" cy="100" r="52" fill="url(#ps)"/><circle cx="100" cy="100" r="46" fill="url(#pc)"/>
+    <text class="big" x="100" y="101" fill="#fff" text-anchor="middle" dominant-baseline="central" font-size="${s.active.length>999?30:s.active.length>99?38:50}" data-n="${s.active.length}">${s.active.length}</text>
+  </svg></span></button></div>`;
+}
+/* A side-on barbell. Its plates slide on when a member joins. */
+function barbell(cls){
+  const p=(x,h,c,k)=>'<g class="'+k+'"><rect x="'+x+'" y="'+(50-h/2)+'" width="15" height="'+h+'" rx="4" fill="'+c+'"/><rect x="'+(x+2)+'" y="'+(52-h/2)+'" width="3" height="'+(h-4)+'" rx="1.5" fill="#fff" opacity=".35"/></g>';
+  return '<svg class="'+cls+'" viewBox="0 0 300 100" aria-hidden="true"><g class="all"><rect x="12" y="46" width="276" height="8" rx="4" fill="#9a9aa4"/><rect x="12" y="47" width="276" height="2.5" rx="1" fill="#fff" opacity=".6"/>'+
+    p(66,84,'#ec4a22','l one')+p(219,84,'#ec4a22','r one')+p(48,62,'#2f56e8','l two')+p(237,62,'#2f56e8','r two')+'<rect x="84" y="42" width="6" height="16" rx="2" fill="#6b6b75"/><rect x="210" y="42" width="6" height="16" rx="2" fill="#6b6b75"/></g></svg>';
+}
+
 const V={};
 V.home=()=>{
   const s=stats();const d=pd(tdy());
   return `<section class="hero">
-    <div class="lbl">Active members today</div>
-    <div class="big">${s.active.length}</div>
-    <div class="lbl">${esc(DAY[d.getDay()])}, ${esc(nice(tdy()))} · ${s.cs.length} members in your sheet</div>
+    <div class="stage">${plate(s)}
+      <div class="facts"><b>${esc(DAY[d.getDay()])},<br>${esc(short(tdy()))}</b><span>${s.cs.length===1?'1 member':money(s.cs.length)+' members'} in your sheet</span></div></div>
     <div class="hstats">
-      <a class="hstat" href="#reminders" style="text-decoration:none"><b>${s.soon.length}</b><span>Ending in ${rd()} days</span></a>
-      <a class="hstat" href="#reminders" style="text-decoration:none"><b>${s.expired.length}</b><span>Expired</span></a>
-      <a class="hstat" href="#reminders" style="text-decoration:none"><b>${s.pending.length}</b><span>Unpaid</span></a>
+      <a class="hstat" href="#reminders" style="--c:#ffc24d"><b data-n="${s.soon.length}">${s.soon.length}</b><span>Ending in ${rd()} days</span></a>
+      <a class="hstat" href="#reminders" style="--c:#ff8fa0"><b data-n="${s.expired.length}">${s.expired.length}</b><span>Expired</span></a>
+      <a class="hstat" href="#reminders" style="--c:#8aa2ff"><b data-n="${s.pending.length}">${s.pending.length}</b><span>Unpaid</span></a>
     </div>
-    <div class="flow"><i>Form</i><s>→</s><i>Google Sheet</i><s>→</s><i>WhatsApp reminder</i><s>→</s><i>Morning report</i></div>
   </section>
   <div class="grid two">
     <section class="card"><h2>Renew reminders <small>${s.soon.length} due</small></h2>
@@ -156,8 +181,8 @@ V.home=()=>{
     </section>
     <section class="card"><h2>Today's report <small>for the owner</small></h2>
       <div class="kpis" style="margin-top:0">
-        <div class="kpi"><b>${cur()}${money(s.due)}</b><span>Payment pending</span></div>
-        <div class="kpi"><b>${cur()}${money(s.collected)}</b><span>Collected this month</span></div>
+        <div class="kpi"><b data-pre="${esc(cur())}" data-n="${s.due}">${cur()}${money(s.due)}</b><span>Payment pending</span></div>
+        <div class="kpi"><b data-pre="${esc(cur())}" data-n="${s.collected}">${cur()}${money(s.collected)}</b><span>Collected this month</span></div>
       </div>
       <div class="actions" style="margin-top:12px">
         ${S.settings.ownerPhone?'<a class="btn wa" target="_blank" rel="noopener" href="'+esc(waUrl(S.settings.ownerPhone,reportText()))+'">'+WA_ICON+'Send to my WhatsApp</a>':''}
@@ -174,7 +199,7 @@ V.members=()=>{
   const F=[['all','All'],['active','Active'],['soon','Ending soon'],['expired','Expired'],['unpaid','Unpaid']];
   return `<h1>Members</h1>
   <div class="search" style="margin-top:14px"><input id="q" type="search" placeholder="Search name or phone" value="${esc(query)}" autocomplete="off" aria-label="Search members"></div>
-  <div class="chips">${F.map(f=>'<button class="chip" data-f="'+f[0]+'" aria-pressed="'+(filter===f[0])+'">'+f[1]+'<em>'+n[f[0]]+'</em></button>').join('')}</div>
+  <div class="chips"><i class="ink-pill"></i>${F.map(f=>'<button class="chip" data-f="'+f[0]+'" aria-pressed="'+(filter===f[0])+'">'+f[1]+'<em>'+n[f[0]]+'</em></button>').join('')}</div>
   <div class="mgrid" id="mlist">${memberList()}</div>`;
 };
 function memberList(){
@@ -216,25 +241,31 @@ V.add=()=>{
 };
 function updSum(){const el=$('#sum');if(!el)return;const p=S.plans.find(p=>p.name===form.plan)||S.plans[0];const st=$('#f-start').value||tdy();
   el.innerHTML='<div><span>Valid till</span><b>'+esc(nice(addMonths(st,p.months)))+'</b></div><div style="text-align:right"><span>'+esc(p.name)+' · '+esc(form.payment==='Paid'?'Paid':'Not paid')+'</span><b>'+esc(cur()+money($('#f-amount').value||0))+'</b></div>'}
+/* An empty list says why it is empty and who comes next. */
+function nobodyDue(){
+  const next=all().filter(c=>c.st==='active').sort((a,b)=>a.days-b.days)[0];
+  return barbell('rack')+'<p class="empty">Nobody needs a renewal reminder today. Members show up here '+rd()+' days before their plan ends.'+
+    (next?' Next is <b>'+esc(next.name)+'</b>, whose plan ends on '+esc(nice(next.expiry))+'.':'')+'</p>';
+}
 V.reminders=()=>{
   const s=stats();const recent=s.expired.filter(c=>c.days>=-30);
   return `<h1>Reminders</h1><p class="sub" style="margin:8px 0 16px">Each button opens WhatsApp with a clear message already typed. You just press send.</p>
   ${toRemind().length>1?'<button class="btn wa block" data-act="queue" style="margin-bottom:12px;min-height:54px">'+WA_ICON+'Remind all '+toRemind().length+', one after another</button>':''}
   ${alertCard()}
   <div class="grid" style="margin-top:0">
-  <section class="card"><h2>Ending in ${rd()} days <small>${s.soon.length}</small></h2><div class="list">${s.soon.map(c=>remRow(c,'soon','Remind')).join('')||'<p class="empty">All clear. No plans end soon.</p>'}</div></section>
+  <section class="card"><h2>Ending in ${rd()} days <small>${s.soon.length}</small></h2><div class="list">${s.soon.map(c=>remRow(c,'soon','Remind')).join('')||nobodyDue()}</div></section>
   <section class="card"><h2>Payment pending <small>${cur()}${money(s.due)}</small></h2><div class="list">${paged('pending',s.pending,c=>remRow(c,'pay','Ask'))||'<p class="empty">Everyone has paid.</p>'}</div></section>
   <section class="card"><h2>Expired, last 30 days <small>${recent.length}</small></h2><div class="list">${paged('expired',recent,c=>remRow(c,'expired','Win back'))||'<p class="empty">No recent expiries.</p>'}</div></section>
   </div>`;
 };
 V.report=()=>{
-  const s=stats();const tot=Math.max(1,s.cs.length);const B=[['Active',s.active.length,'var(--blue)'],['Ending soon',s.soon.length,'var(--hot)'],['Expired',s.expired.length,'var(--red)'],['Unpaid',s.pending.length,'var(--amber)']];
+  const s=stats();const tot=Math.max(1,s.cs.length);const B=[['Active',s.active.length,'#2f56e8'],['Ending soon',s.soon.length,'#ec4a22'],['Expired',s.expired.length,'#c8102e'],['Unpaid',s.pending.length,'#e0a100']];
   const hr=Number(S.settings.reportHour)||7;
   return `<h1>Daily report</h1><p class="sub" style="margin:8px 0 16px">${esc(nice(tdy()))} · ${ME&&ME.email_reports?'emailed to you every morning at '+(hr%12||12)+':00 '+(hr>=12?'PM':'AM'):'send it to your WhatsApp in one tap'}</p>
   <div class="grid two" style="margin-top:0">
     <section class="card"><h2>Members <small>${s.cs.length} total</small></h2>
-      <div class="bars">${B.map(b=>'<div class="bar"><span>'+b[0]+'</span><div><i style="width:'+(b[1]/tot*100).toFixed(1)+'%;background:'+b[2]+'"></i></div><b>'+b[1]+'</b></div>').join('')}</div>
-      <div class="kpis"><div class="kpi"><b>${cur()}${money(s.due)}</b><span>Payment pending</span></div><div class="kpi"><b>${cur()}${money(s.collected)}</b><span>Collected this month</span></div>
+      <div class="bars">${B.map(b=>'<div class="bar"><span>'+b[0]+'</span><div><i style="width:'+(b[1]/tot*100).toFixed(1)+'%;--c:'+b[2]+'"></i></div><b>'+b[1]+'</b></div>').join('')}</div>
+      <div class="kpis"><div class="kpi"><b data-pre="${esc(cur())}" data-n="${s.due}">${cur()}${money(s.due)}</b><span>Payment pending</span></div><div class="kpi"><b data-pre="${esc(cur())}" data-n="${s.collected}">${cur()}${money(s.collected)}</b><span>Collected this month</span></div>
       <div class="kpi"><b>${s.joined}</b><span>New this month</span></div><div class="kpi"><b>${s.soon.length}</b><span>Reminders due</span></div></div>
     </section>
     <section class="card"><h2>Message to owner</h2>
@@ -249,14 +280,45 @@ V.report=()=>{
 };
 
 /* ---------- member sheet ---------- */
-function openSheet(html){const s=$('#sheet');s.innerHTML='<div class="grab"></div>'+html;s.classList.toggle('slide',!$('#scrim').classList.contains('on'));$('#scrim').classList.add('on');$('#sheet').focus?.()}
-function closeSheet(){$('#scrim').classList.remove('on')}
-function member(id){
+const phone=matchMedia('(max-width:699px)');
+let opener=null;
+function openSheet(html){
+  const s=$('#sheet'),sc=$('#scrim'),fresh=!sc.classList.contains('on');
+  s.innerHTML='<div class="grab"></div>'+html;
+  if(!fresh)return;
+  opener=document.activeElement;
+  s.scrollTop=0;s.style.removeProperty('--drag');
+  document.documentElement.style.setProperty('--mid',scrollY+innerHeight/2+'px'); // the page shrinks towards the middle of the screen
+  sc.inert=false;sc.classList.add('on');document.documentElement.classList.add('sheeted');
+  s.focus({preventScroll:true});
+}
+function closeSheet(){
+  const sc=$('#scrim');if(!sc.classList.contains('on'))return;
+  sc.classList.remove('on');sc.inert=true;document.documentElement.classList.remove('sheeted');
+  if(opener&&opener.isConnected)opener.focus({preventScroll:true});
+}
+/* Pull the sheet down to put it away. Pulling up gives a little and springs back. */
+{
+  const s=$('#sheet');let y0=null,x0=0,dy=0,last=0,speed=0,at=0;
+  s.addEventListener('touchstart',e=>{y0=e.touches.length===1&&phone.matches&&!e.target.closest('pre,input,textarea')&&s.scrollTop<=0?e.touches[0].clientY:null;x0=e.touches[0].clientX;dy=0;speed=0;last=y0;at=e.timeStamp},{passive:true});
+  s.addEventListener('touchmove',e=>{
+    if(y0===null)return;
+    const y=e.touches[0].clientY,d=y-y0;
+    if(!dy&&(Math.abs(d)<6||Math.abs(e.touches[0].clientX-x0)>Math.abs(d)))return;
+    if(d<0&&!dy&&s.scrollHeight>s.clientHeight){y0=null;return} // reading further down
+    if(e.cancelable)e.preventDefault();
+    speed=(y-last)/Math.max(1,e.timeStamp-at);last=y;at=e.timeStamp;dy=d||.1;
+    s.classList.add('held');s.style.setProperty('--drag',(d>0?d:-Math.sqrt(-d)*2)+'px');
+  },{passive:false});
+  const drop=()=>{if(y0===null)return;y0=null;s.classList.remove('held');if(dy>130||(dy>20&&speed>.5))closeSheet();s.style.removeProperty('--drag')};
+  s.addEventListener('touchend',drop);s.addEventListener('touchcancel',drop);
+}
+function member(id,justPaid){
   const c=info(S.clients.find(x=>x.id===id)||{});if(!c.id)return;
   const k=kindOf(c);
   openSheet(`<div style="display:flex;gap:12px;align-items:center"><span class="av ${c.st}" style="width:52px;height:52px;font-size:18px">${esc(initials(c.name))}</span>
     <div class="who"><h2 style="font-size:24px">${esc(c.name)}</h2><span>${esc(fmtPhone(c.phone))}</span></div></div>
-    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:12px">${stPill(c)}${payPill(c)}</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:12px">${stPill(c)}${justPaid?payPill(c).replace('p-paid','p-paid stamp'):payPill(c)}</div>
     <dl class="dl"><dt>Plan</dt><dd>${esc(c.plan)}</dd><dt>Started</dt><dd>${esc(nice(c.start))}</dd><dt>Valid till</dt><dd>${esc(nice(c.expiry))}</dd>
     <dt>Amount</dt><dd>${esc(cur()+money(c.amount))}</dd>${c.paidOn?'<dt>Paid on</dt><dd>'+esc(nice(c.paidOn))+'</dd>':''}${c.reminded?'<dt>Last reminder</dt><dd>'+esc(nice(c.reminded))+'</dd>':''}${c.notes?'<dt>Notes</dt><dd>'+esc(c.notes)+'</dd>':''}</dl>
     <div class="sact">
@@ -270,18 +332,22 @@ function member(id){
 }
 function renew(id){
   const c=info(S.clients.find(x=>x.id===id));let plan=c.plan,pay='Paid';const nx=addDays(c.expiry,1);const st=nx>tdy()?nx:tdy();
-  const draw=()=>{const p=S.plans.find(x=>x.name===plan)||S.plans[0];const s=$('#r-start')?.value||st;
-    openSheet(`<h2>Renew ${esc(first(c.name))}'s plan</h2><p class="sub" style="margin-top:6px">Current plan ends ${esc(nice(c.expiry))}.</p>
-    <div class="plans" style="margin:12px 0">${S.plans.map(p=>'<button type="button" class="plan" data-rplan="'+esc(p.name)+'" aria-pressed="'+(p.name===plan)+'"><b>'+esc(p.name)+'</b><span>'+cur()+money(p.price)+'</span></button>').join('')}</div>
-    <label for="r-start">New period starts<input class="in" id="r-start" type="date" value="${esc(s)}"></label>
-    <div class="seg" style="margin:12px 0"><button type="button" class="paid" data-rpay="Paid" aria-pressed="${pay==='Paid'}">Paid</button><button type="button" class="pend" data-rpay="Pending" aria-pressed="${pay!=='Paid'}">Not paid yet</button></div>
-    <div class="summary"><div><span>New valid till</span><b>${esc(nice(addMonths(s,p.months)))}</b></div><div style="text-align:right"><span>${esc(p.name)}</span><b>${esc(cur()+money(p.price))}</b></div></div>
+  openSheet(`<h2>Renew ${esc(first(c.name))}'s plan</h2><p class="sub" style="margin-top:6px">Current plan ends ${esc(nice(c.expiry))}.</p>
+    <div class="plans" style="margin:12px 0">${S.plans.map(p=>'<button type="button" class="plan" data-rplan="'+esc(p.name)+'"><b>'+esc(p.name)+'</b><span>'+cur()+money(p.price)+'</span></button>').join('')}</div>
+    <label for="r-start">New period starts<input class="in" id="r-start" type="date" value="${esc(st)}"></label>
+    <div class="seg" style="margin:12px 0"><button type="button" class="paid" data-rpay="Paid">Paid</button><button type="button" class="pend" data-rpay="Pending">Not paid yet</button></div>
+    <div class="summary" id="r-sum"></div>
     <div class="sact" style="margin-top:12px"><button class="btn" data-act="close">Cancel</button><button class="btn hot" id="r-go">Renew</button></div>`);
-    $('#r-start').onchange=draw;
-    document.querySelectorAll('[data-rplan]').forEach(b=>b.onclick=()=>{plan=b.dataset.rplan;draw()});
-    document.querySelectorAll('[data-rpay]').forEach(b=>b.onclick=()=>{pay=b.dataset.rpay;draw()});
-    $('#r-go').onclick=()=>{tryRun('renewClient',[id,plan,$('#r-start').value,pay],'Plan renewed');member(id)};
+  const draw=()=>{
+    const p=S.plans.find(x=>x.name===plan)||S.plans[0],s=$('#r-start').value||st;
+    document.querySelectorAll('[data-rplan]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.rplan===plan));
+    document.querySelectorAll('[data-rpay]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.rpay===pay));
+    $('#r-sum').innerHTML=`<div><span>New valid till</span><b>${esc(nice(addMonths(s,p.months)))}</b></div><div style="text-align:right"><span>${esc(p.name)}</span><b>${esc(cur()+money(p.price))}</b></div>`;
   };
+  $('#r-start').onchange=draw;
+  document.querySelectorAll('[data-rplan]').forEach(b=>b.onclick=()=>{plan=b.dataset.rplan;draw()});
+  document.querySelectorAll('[data-rpay]').forEach(b=>b.onclick=()=>{pay=b.dataset.rpay;draw()});
+  $('#r-go').onclick=()=>{tryRun('renewClient',[id,plan,$('#r-start').value,pay],'Plan renewed');member(id,pay==='Paid')};
   draw();
 }
 
@@ -295,6 +361,42 @@ function render(){
   if(v!=='add'){editId='';form=null}
   $('#view').innerHTML=V[v]();
   if(v==='add')bindForm();
+  if(v==='members')slidePill(false);
+  if(v==='home')holdPlate();
+  roll();
+}
+const TITLE={home:'Home',members:'Members',add:'New member',reminders:'Reminders',report:'Daily report'};
+/* The dark pill behind the chosen filter. */
+function slidePill(move){
+  const on=document.querySelector('.chip[aria-pressed=true]'),pill=$('.ink-pill');if(!on||!pill)return;
+  pill.classList.toggle('go',move);pill.style.setProperty('--x',on.offsetLeft+'px');pill.style.setProperty('--w',on.offsetWidth+'px');
+  const box=on.parentNode;box.scrollTo({left:on.offsetLeft-(box.clientWidth-on.offsetWidth)/2,behavior:move&&!calm.matches?'smooth':'instant'});
+}
+/* Numbers count up from what was last shown, so a payment or a new member is seen to move them. */
+const seen={};
+function roll(){
+  document.querySelectorAll('#view [data-n]').forEach((el,i)=>{
+    const key=view()+i,to=Number(el.dataset.n),from=seen[key]||0,pre=el.dataset.pre||'';seen[key]=to;
+    if(from===to||calm.matches)return;
+    const t0=performance.now();
+    const step=t=>{const k=Math.min(1,Math.max(0,(t-t0)/700));el.textContent=pre+money(Math.round(from+(to-from)*(1-(1-k)**3)));if(k<1&&el.isConnected)requestAnimationFrame(step)};
+    el.textContent=pre+money(from);requestAnimationFrame(step);
+  });
+}
+/* The plate leans towards a finger or mouse, and spins when tapped. */
+function holdPlate(){
+  const p=$('#plate');if(!p||calm.matches)return;
+  const lean=e=>{const b=p.getBoundingClientRect(),c=v=>Math.max(-1,Math.min(1,v));p.style.setProperty('--ry',c((e.clientX-b.left)/b.width*2-1)*24+'deg');p.style.setProperty('--rx',c((e.clientY-b.top)/b.height*2-1)*-16+'deg')};
+  const rest=()=>{p.style.removeProperty('--ry');p.style.removeProperty('--rx')};
+  p.onpointerdown=lean;p.onpointermove=lean;p.onpointerleave=p.onpointercancel=rest;
+  p.onclick=()=>{p.classList.remove('spin');void p.offsetWidth;p.classList.add('spin')};
+}
+/* Play the entrance once per visit to a tab, never when data refreshes behind it. */
+function enter(dir){
+  const v=$('#view');clearTimeout(enter.t);v.classList.remove('enter');void v.offsetWidth;
+  v.style.setProperty('--dir',dir);
+  [...v.children].forEach((x,i)=>x.style.setProperty('--n',i));v.querySelectorAll('.row').forEach((x,i)=>x.style.setProperty('--n',i+1));
+  v.classList.add('enter');enter.t=setTimeout(()=>v.classList.remove('enter'),1100);
 }
 /* Header, tab bar and badge. */
 function chrome(v){
@@ -302,12 +404,15 @@ function chrome(v){
   $('#today').textContent=short(tdy());
   $('#demo').hidden=!!S.settings.live;
   accountBar();
-  document.querySelectorAll('nav a').forEach(a=>{if(a.dataset.v===v)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
-  const due=toRemind().length;const b=$('#badge');b.hidden=!due;b.textContent=due;
+  const tabs=[...document.querySelectorAll('nav a')],nav=$('#nav');nav.dataset.at=v;nav.style.setProperty('--i',tabs.findIndex(a=>a.dataset.v===v));
+  $('#ttl').textContent=v==='add'&&editId?'Edit member':TITLE[v];
+  tabs.forEach(a=>{if(a.dataset.v===v)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
+  const due=toRemind().length;const b=$('#badge');b.classList.toggle('new',b.textContent!==String(due));b.hidden=!due;b.textContent=due;
 }
 /* New data arrived while the owner may be typing: never redraw a form, and keep the search box as it is. */
 function refresh(){
   if(gated||!ready)return;
+  document.body.classList.remove('roll');$('#view').classList.remove('enter');
   const v=view();
   if(v==='add'){chrome(v);return}
   const q=$('#q');
@@ -336,7 +441,7 @@ function run(fn,args,msg){
 }
 const tryRun=(...a)=>run(...a).catch(e=>toast('Not saved. '+((e&&e.message)||'Please try again.')));
 /* The sheet's answer. While other saves are still on their way, keep showing them. */
-function take(d){saved=d;if(!waiting){S=d;refresh()}remember()}
+function take(d){saved=d;if(!waiting){const same=JSON.stringify(S)===JSON.stringify(d);S=d;if(!same)refresh();else if(ready&&!gated)chrome(view())}remember()}
 const load=()=>call('getData').then(take);
 window.addEventListener('beforeunload',e=>{if(waiting)e.preventDefault()});
 
@@ -348,13 +453,14 @@ function recall(){try{return JSON.parse(localStorage.getItem(LAST)||'null')}catc
 const indiaToday=()=>new Date(Date.now()+5.5*36e5).toISOString().slice(0,10);
 function bindForm(){
   const f=$('#f');updSum();
-  f.addEventListener('input',updSum);
+  f.addEventListener('input',()=>{updSum();$('#ferr').hidden=true});
   f.querySelectorAll('[data-plan]').forEach(b=>b.onclick=()=>{form.plan=b.dataset.plan;const p=S.plans.find(x=>x.name===form.plan);
     f.querySelectorAll('[data-plan]').forEach(x=>x.setAttribute('aria-pressed',x===b));$('#f-amount').value=p.price;updSum()});
   f.querySelectorAll('[data-pay]').forEach(b=>b.onclick=()=>{form.payment=b.dataset.pay;f.querySelectorAll('[data-pay]').forEach(x=>x.setAttribute('aria-pressed',x===b));updSum()});
   $('#cancel')&&($('#cancel').onclick=()=>{const id=editId;location.hash='#members';setTimeout(()=>member(id),50)});
   f.onsubmit=e=>{e.preventDefault();const err=$('#ferr');err.hidden=true;
     const data={id:editId,name:$('#f-name').value.trim(),phone:$('#f-phone').value,plan:form.plan,start:$('#f-start').value,amount:$('#f-amount').value,payment:form.payment,notes:$('#f-notes').value};
+    if(!data.name||String(data.phone).replace(/\D/g,'').length<10||!data.start){const b=$('#save');b.classList.remove('nope');void b.offsetWidth;b.classList.add('nope')}
     if(!data.name){err.textContent='Please enter the client name.';err.hidden=false;$('#f-name').focus();return}
     if(String(data.phone).replace(/\D/g,'').length<10){err.textContent='Please enter a 10-digit WhatsApp number.';err.hidden=false;$('#f-phone').focus();return}
     if(!data.start){err.textContent='Please pick a starting date.';err.hidden=false;return}
@@ -369,7 +475,7 @@ function bindForm(){
     if(wasEdit){location.hash='#members';setTimeout(()=>member(data.id),60);job.catch(back);return}
     const c=info(S.clients.find(x=>x.id===data.newId));
     location.hash='#home';
-    openSheet(`<h2>${esc(first(c.name))} is in!</h2><p class="sub" style="margin-top:8px"><span id="saving">Saving to your sheet…</span> ${esc(c.plan)} plan, valid till ${esc(nice(c.expiry))}.</p>
+    openSheet(`${barbell('lift')}<h2>${esc(first(c.name))} is in!</h2><p class="sub" style="margin-top:8px"><span id="saving">Saving to your sheet…</span> ${esc(c.plan)} plan, valid till ${esc(nice(c.expiry))}.</p>
       <div class="sact"><div class="full">${waBtn(c,'welcome','Send welcome on WhatsApp',false).replace('class="btn wa','class="btn wa block')}</div>
       <a class="btn" href="#add" data-act="close">Add another</a><button class="btn" data-act="close">Done</button></div>`);
     job.then(()=>{const x=$('#saving');if(x)x.textContent='Saved to your sheet.'},back);
@@ -382,15 +488,16 @@ document.addEventListener('click',e=>{
     setTimeout(()=>{run('markReminded',[id]).catch(()=>{});if(inQueue)queueNext();else if($('#scrim').classList.contains('on')&&$('#sheet').querySelector('[data-act]'))member(id)},400);return}
   if(t.dataset.more){const k=t.dataset.more;shown[k]=(shown[k]||PAGE)+PAGE;if(k==='members')$('#mlist').innerHTML=memberList();else{const y=scrollY;render();scrollTo(0,y)}return}
   if(t.dataset.open){member(t.dataset.open);return}
-  if(t.dataset.f){filter=t.dataset.f;shown.members=PAGE;document.querySelectorAll('[data-f]').forEach(c=>c.setAttribute('aria-pressed',c===t));$('#mlist').innerHTML=memberList();return}
+  if(t.dataset.f){filter=t.dataset.f;shown.members=PAGE;document.querySelectorAll('[data-f]').forEach(c=>c.setAttribute('aria-pressed',c===t));slidePill(true);$('#mlist').innerHTML=memberList();return}
   if(t.id==='copy'){navigator.clipboard?.writeText(reportText()).then(()=>toast('Report copied'),()=>toast('Select the text to copy'));return}
   if(t.id==='mail'){t.disabled=true;call('sendReportNow').then(m=>{toast(String(m));t.disabled=false}).catch(err=>{toast(err.message||'Could not send');t.disabled=false});return}
   const a=t.dataset.act,id=t.dataset.id;
   if(a==='close'){closeSheet();return}
-  if(a==='paid'){tryRun('markPaid',[id],'Marked as paid');member(id)}
+  if(a==='paid'){tryRun('markPaid',[id],'Marked as paid');member(id,true)}
   if(a==='queue')startQueue();
   if(a==='skip')queueNext();
   if(a==='alerts')toggleAlerts(t);
+  if(a==='install'&&installer){const p=installer;installer=null;p.prompt();p.userChoice.then(()=>refresh(),()=>{})}
   if(a==='renew')renew(id);
   if(a==='edit'){closeSheet();const c=S.clients.find(x=>x.id===id);editId=id;form={plan:c.plan,start:c.start,payment:c.payment};
     if(view()==='add')render();else location.hash='#add'}
@@ -399,11 +506,19 @@ document.addEventListener('click',e=>{
 document.addEventListener('input',e=>{if(e.target.id==='q'){query=e.target.value;shown.members=PAGE;$('#mlist').innerHTML=memberList()}});
 $('#scrim').addEventListener('click',e=>{if(e.target.id==='scrim')closeSheet()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSheet()});
-const calm=matchMedia('(prefers-reduced-motion:reduce)');
+let tab=view();
 window.addEventListener('hashchange',()=>{
-  const go=()=>{render();window.scrollTo(0,0)};
-  if(document.startViewTransition&&!calm.matches&&ready&&!gated)document.startViewTransition(go);else go();
+  const order=Object.keys(TITLE),v=view(),dir=Math.sign(order.indexOf(v)-order.indexOf(tab));tab=v;
+  render();window.scrollTo(0,0);
+  if(ready&&!gated)enter(dir);
 });
+const onScroll=()=>{const c=document.body.classList;c.toggle('scrolled',scrollY>4);c.toggle('titled',scrollY>48&&!gated&&view()!=='home')};
+window.addEventListener('scroll',onScroll,{passive:true});
+window.addEventListener('resize',()=>slidePill(false));
+document.fonts.ready.then(()=>slidePill(false));
+document.addEventListener('touchstart',()=>{},{passive:true}); // iPhones only show pressed buttons when the page listens for touches
+/* Android phones give a small tap back. iPhones do not let web apps do this. */
+document.addEventListener('click',e=>{if(e.target.closest('.btn,nav a,.chip,.plan,.seg button,#plate'))navigator.vibrate?.(8)});
 
 /* ---------- reminders one after another ---------- */
 let queue=[],queueAt=0;
@@ -412,7 +527,7 @@ function queueNext(){
   let c;do{queueAt++;c=S.clients.find(x=>x.id===queue[queueAt])}while(!c&&queueAt<queue.length);
   if(!c){closeSheet();toast('All reminders done');return}
   c=info(c);
-  openSheet(`<div class="queue"><p class="sub" style="margin:0 0 10px">${queueAt+1} of ${queue.length}</p>
+  openSheet(`<div class="queue"><p class="sub" style="margin:0 0 10px">${queueAt+1} of ${queue.length}</p><div class="bar solo"><div><i style="--c:#1fa855;width:${((queueAt+1)/queue.length*100).toFixed(1)}%"></i></div></div>
     <h2 style="font-size:26px">${esc(c.name)}</h2><p class="sub" style="margin:6px 0 14px">${esc(c.plan)} · ${esc(left(c))}</p>
     <pre class="rep" style="background:var(--card)">${esc(MSG.soon(c))}</pre>
     <div class="sact"><div class="full">${waBtn(c,'soon','Open WhatsApp',false).replace('class="btn wa','class="btn wa block')}</div>
@@ -421,13 +536,22 @@ function queueNext(){
 }
 
 /* ---------- morning alert on this phone ---------- */
-let alertsOn=false;
+let alertsOn=false,installer=null;
+/* Android and desktop Chrome offer this when the app can be installed. */
+window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installer=e;if(view()==='reminders')refresh()});
+window.addEventListener('appinstalled',()=>{installer=null;if(view()==='reminders')refresh()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&view()==='reminders'&&!$('#scrim').classList.contains('on'))refresh()}); // back from browser settings
 const canAlert=MODE==='api'&&'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
 const phonePush=()=>navigator.serviceWorker.getRegistration().then(r=>r?r.pushManager.getSubscription():null);
 function alertCard(){
-  if(!canAlert)return '';
+  if(MODE!=='api')return '';
   const hr=Number(S.settings.reportHour)||7,at=(hr%12||12)+(hr>=12?' PM':' AM');
-  return '<div class="card alerts"><div><b>Morning alert</b><span>'+(alertsOn?'This phone gets an alert at '+at+' when plans are about to end.':'Get an alert at '+at+' when plans are about to end.')+'</span></div><button class="btn sm'+(alertsOn?'':' ink')+'" data-act="alerts">'+(alertsOn?'Turn off':'Turn on')+'</button></div>';
+  const card=(text,button='')=>'<div class="card alerts"><div><b>Morning alert</b><span>'+text+'</span></div>'+button+'</div>';
+  if(!canAlert)return card(/iPhone|iPad/.test(navigator.userAgent)?'On an iPhone, tap Share, then Add to Home Screen. Open GymOS from there to turn this on.':'This browser cannot show alerts. Open GymOS in Chrome to turn this on.');
+  if(Notification.permission==='denied')return card('Notifications are blocked for GymOS. Tap the icon beside the web address, open Permissions or Site settings, and allow Notifications. Then come back here.');
+  const install=installer?'<button class="btn sm" data-act="install">Add to home screen</button>':'';
+  return card((alertsOn?'This phone gets an alert at '+at+' when plans are about to end.':'Get an alert at '+at+' when plans are about to end.'),
+    '<div class="actions">'+install+'<button class="btn sm'+(alertsOn?'':' ink')+'" data-act="alerts">'+(alertsOn?'Turn off':'Turn on')+'</button></div>');
 }
 async function toggleAlerts(b){
   b.disabled=true;
@@ -441,6 +565,7 @@ async function toggleAlerts(b){
       const sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key});
       await api('/api/push-on',{endpoint:sub.endpoint});
       alertsOn=true;toast('Morning alert is on');
+      reg.showNotification('Morning alert is on',{body:'This is how GymOS will tell you when plans are about to end.',icon:'/icons/icon-192.png',tag:'morning'}).catch(()=>{});
     }
   }catch(e){toast(e.name==='AbortError'?'This browser could not turn on alerts.':e.message)}
   refresh();
@@ -536,11 +661,11 @@ function skeleton(){
   const line='<div class="row"><i class="sk av"></i><span class="who">'+bar('60%',16)+bar('40%',12)+'</span></div>';
   $('#view').innerHTML='<div role="status" aria-label="Loading your members"><section class="hero sk-hero"></section><div class="grid two"><section class="card">'+bar('55%',24)+'<div class="list" style="margin-top:16px">'+line.repeat(3)+'</div></section><section class="card">'+bar('45%',24)+'<div class="list" style="margin-top:16px">'+line.repeat(2)+'</div></section></div></div>';
 }
-function show(){ready=true;gated='';document.body.classList.remove('gated')}
+function show(){if(!ready)document.body.classList.add('roll');ready=true;gated='';document.body.classList.remove('gated')}
 function start(){
-  if(MODE==='demo')return call('getData').then(d=>{show();S=saved=d;render()});
+  if(MODE==='demo')return call('getData').then(d=>{show();S=saved=d;render();enter(0)});
   const last=recall();
-  if(last&&last.ME&&last.data&&!ready){ME=last.ME;S=saved={...last.data,today:indiaToday()};show();render()}
+  if(last&&last.ME&&last.data&&!ready){ME=last.ME;S=saved={...last.data,today:indiaToday()};show();render();enter(0)}
   else if(!ready)skeleton();
   // Both at once; the account answer decides whether the members may be shown.
   const members=api('/api',{action:'getData',args:[]});members.catch(()=>{});
