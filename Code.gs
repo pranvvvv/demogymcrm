@@ -1,5 +1,5 @@
 /**
- * GYM CRM  ·  Google Sheets + Apps Script web app (no login)
+ * GymOS  ·  Google Sheets + Apps Script web app (no login)
  * Flow: Add form -> Google Sheet -> Dashboard -> WhatsApp reminders -> Daily morning report
  *
  * First time: run setup() once from the editor (it creates the tabs and the daily trigger).
@@ -50,7 +50,7 @@ function doGet(e) {
   // JSON API for external apps (e.g. Cloudflare): GET ?api=getData&key=YOUR_KEY
   if (e && e.parameter && e.parameter.api) return apiRun_(e.parameter.api, [], e.parameter.key);
   return HtmlService.createHtmlOutputFromFile('Index')
-    .setTitle('Gym CRM')
+    .setTitle('GymOS')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1, viewport-fit=cover')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }

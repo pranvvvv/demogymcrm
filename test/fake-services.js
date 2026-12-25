@@ -7,7 +7,7 @@ const colIndex = (c) => c.charCodeAt(0) - 65;
 export function fakeServices() {
   const f = {
     profiles: new Map(), google_connections: new Map(), subscriptions: new Map(), users: new Map(),
-    sheets: new Map(), emails: [], calls: [], authRequests: new Map(),
+    sheets: new Map(), emails: [], pushes: [], whatsapp: [], calls: [], authRequests: new Map(),
     nextUser: { sub: 'g1', email: 'owner@example.com', name: 'Asha Rao' },
     scope: 'openid email profile https://www.googleapis.com/auth/drive.file',
     grantRefresh: true, revoked: new Set(), emailDown: false, maxParallelWrites: 0,
@@ -114,6 +114,15 @@ export function fakeServices() {
       return rest(req, url);
     }
     if (url.host === 'sheets.googleapis.com') return sheets(req, url);
+    if (url.host === 'fcm.googleapis.com') {
+      f.pushes.push({ authorization: req.headers.get('authorization'), body: await req.text() });
+      return json({}, f.pushGone ? 410 : 200);
+    }
+    if (url.host === 'graph.facebook.com') {
+      if (req.headers.get('authorization') !== 'Bearer wt') return json({ error: { code: 190 } }, 401);
+      f.whatsapp.push(await req.json());
+      return json({ messages: [{ id: 'w1' }] });
+    }
     if (url.host === 'api.resend.com') {
       if (f.emailDown) return json({}, 500);
       f.emails.push(await req.json());

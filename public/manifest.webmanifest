@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "My Gym CRM",
-  "short_name": "My Gym",
+  "name": "GymOS",
+  "short_name": "GymOS",
   "description": "Add gym members, track payments and expiry, send WhatsApp reminders and see the daily report.",
   "start_url": "/app#home",
   "scope": "/",

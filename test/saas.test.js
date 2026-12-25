@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { after, before, beforeEach, test } from 'node:test';
 import vm from 'node:vm';
 import { Miniflare, Response as MfResponse, convertV4MiniflareOptions } from 'miniflare';
-import { HEADERS, addMonths, cleanPhone, fromCell, hourNow, newSheetDoc, toSerial, today } from '../src/gym.js';
+import { HEADERS, addDays, addMonths, cleanPhone, fromCell, hourNow, newSheetDoc, toSerial, today } from '../src/gym.js';
 import { PLANS, accessOf } from '../src/plans.js';
 import { fakeServices } from './fake-services.js';
 
@@ -18,21 +18,23 @@ before(() => {
   execFileSync('npx', ['wrangler', 'deploy', '--dry-run', '--outdir', out], { env: { ...process.env, WRANGLER_SEND_METRICS: 'false' }, stdio: 'pipe' });
   script = readFileSync(join(out, 'worker.js'), 'utf8');
 });
-beforeEach(async () => {
+beforeEach(() => start());
+async function start(extra = {}) {
   await mf?.dispose();
   f = fakeServices();
   mf = new Miniflare(convertV4MiniflareOptions({
     modules: true, script, compatibilityDate: '2026-12-01',
     durableObjects: { GYM: { className: 'Gym', useSQLite: true } },
     serviceBindings: { ASSETS: () => new MfResponse('asset') },
-    bindings: { APP_SECRET: 'x'.repeat(40), GOOGLE_CLIENT_ID: 'cid', GOOGLE_CLIENT_SECRET: 'cs', SUPABASE_URL: 'https://test.supabase.co',
+    ratelimits: { USER_LIMIT: { namespace_id: '1', simple: { limit: 60, period: 60 } }, IP_LIMIT: { namespace_id: '2', simple: { limit: 25, period: 60 } } },
+    bindings: { ...extra, APP_SECRET: 'x'.repeat(40), GOOGLE_CLIENT_ID: 'cid', GOOGLE_CLIENT_SECRET: 'cs', SUPABASE_URL: 'https://test.supabase.co',
       SUPABASE_SECRET_KEY: 'sb_secret_test', RESEND_API_KEY: 're', EMAIL_FROM: 'Gym <a@b.c>', APP_URL: ORIGIN },
     outboundService: async (req) => {
       const r = await f.fetch(req);
       return new MfResponse(r.status === 204 || r.status === 201 ? null : await r.text(), { status: r.status, headers: { 'content-type': 'application/json' } });
     },
   }));
-});
+}
 after(() => mf?.dispose());
 
 const get = (path, cookie = '', opts = {}) => mf.dispatchFetch(ORIGIN + path, { redirect: 'manual', headers: { cookie }, ...opts });
@@ -150,6 +152,7 @@ test('one gym never sees another gym', async () => {
   assert.equal((await post('/api/use-sheet', b, { id: [...f.sheets.keys()][0] })).ok, false);
   // An encrypted key moved to another account's row cannot be opened.
   f.google_connections.get('user-b').refresh_token_enc = f.google_connections.get('user-a').refresh_token_enc;
+  await get('/api/me', b);
   assert.equal((await act(b, 'getData')).code, 'reconnect');
 });
 
@@ -170,6 +173,7 @@ test('requests without a valid session or from another site are refused', async 
   const raw = await get('/auth/callback?code=x&state=y', cookie);
   assert.equal(raw.headers.get('location'), '/?error=expired');
   f.profiles.clear();
+  await get('/api/me', cookie); // opening the app always looks at the account afresh
   assert.equal((await act(cookie, 'getData')).status, 401);
 });
 
@@ -177,6 +181,7 @@ test('trial end locks the app, payment opens it, signing in again never restarts
   const cookie = await gym();
   const sub = f.subscriptions.get('user-g1');
   sub.trial_ends_at = new Date(Date.now() - 1000).toISOString();
+  await get('/api/me', cookie);
   assert.deepEqual([(await act(cookie, 'getData')).status, (await act(cookie, 'getData')).code], [402, 'plan_needed']);
   assert.equal((await post('/api/picker-token', cookie, {})).code, 'plan_needed');
   const again = await signIn();
@@ -210,7 +215,7 @@ test('access removed in the Google account asks to reconnect', async () => {
   assert.equal((await post('/api/setup', cookie, { gym: 'G', whatsapp: '9876543210' })).code, 'reconnect');
 });
 
-test('an existing Gym CRM sheet can be used, a different one is refused', async () => {
+test('an existing GymOS sheet can be used, a different one is refused', async () => {
   const { cookie } = await signIn();
   const id = 'existing_sheet_0123456789';
   const tabs = { Clients: { id: 7, rows: [HEADERS, ['M1', 'Old Member', 919000000000, 'Monthly', 1, 1000, '2026-12-01', 46387, 'Paid']] } };
@@ -239,4 +244,116 @@ test('morning report: totals only, once a day, retried when email is down', asyn
   assert.ok(!/Private|9222222222/.test(JSON.stringify(f.emails[0])));
   // "Email me now" is limited so it cannot be used to flood an inbox.
   assert.match((await act(cookie, 'sendReportNow')).error, /already sent/);
+});
+
+test('the same save sent twice is done once', async () => {
+  const cookie = await gym();
+  const send = (key, action, ...args) => post('/api', cookie, { action, args }, { 'idempotency-key': key });
+  const add = { newId: 'M261225-123456', name: 'Once Only', phone: '9333333333', plan: 'Monthly', start: '2026-12-01', payment: 'Paid' };
+  await Promise.all([1, 2].map(() => send('save-0000000000001', 'saveClient', add)));
+  assert.deepEqual(rows().slice(1).map((r) => r[0]), ['M261225-123456']);
+  // Answer lost and typed in again: still the same member. Someone else with that ID gets a new one.
+  await send('save-0000000000002', 'saveClient', add);
+  assert.equal(rows().length, 2);
+  await send('save-0000000000003', 'saveClient', { ...add, name: 'Other Person' });
+  assert.equal(new Set(rows().map((r) => r[0])).size, 3);
+  const renew = () => send('renew-000000000001', 'renewClient', add.newId, 'Monthly', '', 'Paid');
+  const [a, b] = [(await renew()).data, (await renew()).data];
+  assert.equal(a.clients[0].expiry, b.clients[0].expiry);
+  assert.equal(b.clients[0].notes.match(/Renewed/g).length, 1);
+});
+
+test('what the app is told after a save is what the sheet holds', async () => {
+  const cookie = await gym();
+  let last;
+  for (const [i, name] of ['A', 'B', 'C'].entries()) last = await act(cookie, 'saveClient', { newId: 'M261225-10000' + i, name, phone: '900000000' + i, plan: 'Monthly', start: '2026-12-01', payment: 'Pending' });
+  const [x, y, z] = last.data.clients.map((c) => c.id);
+  for (const step of [['markPaid', y], ['markReminded', z], ['renewClient', x, 'Yearly', '', 'Pending'], ['deleteClient', y], ['saveClient', { id: z, name: 'C2', phone: '9000000002', plan: 'Quarterly', start: '2026-12-02', amount: 5, payment: 'Paid', notes: 'n' }]]) {
+    const told = (await act(cookie, ...step)).data;
+    assert.deepEqual(told, (await act(cookie, 'getData')).data, step[0]);
+  }
+});
+
+test('a repeat visit asks Google and Supabase for as little as possible', async () => {
+  const cookie = await gym();
+  await act(cookie, 'getData');
+  f.calls.length = 0;
+  await act(cookie, 'getData');
+  assert.equal(f.calls.length, 1, f.calls.join());
+  // A tab renamed meanwhile is noticed.
+  const s = [...f.sheets.values()][0];
+  s.tabs.Prices = s.tabs.Plans; delete s.tabs.Plans;
+  assert.equal((await act(cookie, 'getData')).ok, true);
+});
+
+test('too many calls are slowed down', async () => {
+  const cookie = await gym();
+  const codes = [];
+  for (let i = 0; i < 70; i++) codes.push((await act(cookie, 'getData')).status);
+  assert.equal(codes[0], 200);
+  assert.equal(codes.at(-1), 429);
+  let last;
+  for (let i = 0; i < 40; i++) last = await get('/auth/google');
+  assert.equal(last.headers.get('location'), '/?error=busy');
+});
+
+test('health check and size limit', async () => {
+  assert.deepEqual(await (await get('/api/health')).json(), { ok: true });
+  const cookie = await gym();
+  assert.equal((await act(cookie, 'saveClient', { name: 'x'.repeat(30000), phone: '9000000000' })).status, 413);
+  assert.equal((await post('/api', cookie, null)).status, 400);
+});
+
+const cronAtReportHour = async () => {
+  Object.assign(f.google_connections.get('user-g1'), { report_hour: hourNow(), last_report_date: '2026-01-01' });
+  [...f.sheets.values()][0].tabs.Settings.rows.find((r) => r[0].startsWith('Daily'))[1] = String(hourNow());
+  await (await mf.getWorker()).scheduled({ cron: '*/10 * * * *' });
+};
+const daysAgo = Array.from({ length: 10 }, (_, i) => addDays(today(), i - 34));
+const endingSoon = (name, phone) => ({ name, phone, plan: 'Monthly', payment: 'Paid', start: daysAgo.find((d) => addMonths(d, 1) >= today()) });
+
+test('morning alert reaches the phone, holds no member details, and stops when nobody is due', async () => {
+  const cookie = await gym();
+  const key = (await post('/api/push-key', cookie, {})).data;
+  assert.equal(Buffer.from(key, 'base64url').length, 65);
+  assert.equal((await post('/api/push-key', cookie, {})).data, key);
+  for (const bad of ['https://evil.test/x', 'http://fcm.googleapis.com/x', 'https://fcm.googleapis.com.evil.test/x', 'https://fcm.googleapis.com:8080/x', 'nope'])
+    assert.equal((await post('/api/push-on', cookie, { endpoint: bad })).ok, false, bad);
+  assert.equal((await post('/api/push-on', cookie, { endpoint: 'https://fcm.googleapis.com/fcm/send/abc' })).ok, true);
+  await cronAtReportHour();
+  assert.equal(f.pushes.length, 0); // nobody is due
+  await act(cookie, 'saveClient', endingSoon('Private Person', '9222222222'));
+  await cronAtReportHour();
+  assert.equal(f.pushes.length, 1);
+  assert.equal(f.pushes[0].body, '');
+  const [, token, k] = f.pushes[0].authorization.match(/^vapid t=(.+), k=(.+)$/);
+  assert.equal(k, key);
+  const [h, c, sig] = token.split('.');
+  assert.equal(JSON.parse(Buffer.from(c, 'base64url')).aud, 'https://fcm.googleapis.com');
+  const pub = await crypto.subtle.importKey('raw', Buffer.from(key, 'base64url'), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+  assert.ok(await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, pub, Buffer.from(sig, 'base64url'), Buffer.from(h + '.' + c)));
+  f.pushGone = true; await cronAtReportHour();
+  assert.equal(f.pushes.length, 2);
+  await cronAtReportHour(); // the phone said stop, so it is forgotten
+  assert.equal(f.pushes.length, 2);
+});
+
+test('WhatsApp test sends go only to test numbers, once per plan period', async () => {
+  await start({ WHATSAPP_TOKEN: 'wt', WHATSAPP_PHONE_ID: '123', WHATSAPP_TEST_NUMBERS: '+91 94444 44444' });
+  const cookie = await gym();
+  await act(cookie, 'saveClient', endingSoon('Test Phone', '9444444444'));
+  await act(cookie, 'saveClient', endingSoon('Real Member', '9555555555'));
+  await cronAtReportHour(); await cronAtReportHour();
+  assert.equal(f.whatsapp.length, 1);
+  assert.equal(f.whatsapp[0].to, '+919444444444');
+  assert.deepEqual(f.whatsapp[0].template.components[0].parameters.map((p) => p.text).slice(0, 3), ['Test', 'Monthly', 'Iron Pulse']);
+  const d = (await act(cookie, 'getData')).data;
+  assert.deepEqual(d.clients.map((c) => c.reminded), [today(), '']);
+});
+
+test('WhatsApp sending is off without its settings', async () => {
+  const cookie = await gym();
+  await act(cookie, 'saveClient', endingSoon('Real Member', '9555555555'));
+  await cronAtReportHour();
+  assert.equal(f.whatsapp.length, 0);
 });

@@ -1,0 +1,2 @@
+const why={cancelled:'Sign-in was cancelled. Tap Continue with Google to try again.',expired:'That sign-in took too long. Please try again.',failed:'We could not sign you in. Please try again.',busy:'Too many tries. Wait a minute and try again.',setup:'Sign-in is not switched on yet. You can try the demo.'}[new URLSearchParams(location.search).get('error')];
+if(why){const a=document.getElementById('alert');a.textContent=why;a.hidden=false;history.replaceState(null,'','/')}

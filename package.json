@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "wrangler dev",
     "test": "node --test test/*.test.js",
-    "deploy": "wrangler deploy"
+    "deploy": "node scripts/deploy.mjs"
   },
   "devDependencies": {
     "miniflare": "^5.20261217.1",

@@ -1,9 +1,10 @@
 /** Morning email. Totals only: members' names and numbers stay in the sheet and the app. */
 import { AppError } from './google.js';
 import { reportCounts } from './gym.js';
+import { log } from './log.js';
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const nice = (s) => { const [y, m, d] = s.split('-').map(Number); return d + ' ' + MON[m - 1] + ' ' + y; };
+export const nice = (s) => { const [y, m, d] = s.split('-').map(Number); return d + ' ' + MON[m - 1] + ' ' + y; };
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
 
 export function reportEmail(data, access, appUrl) {
@@ -29,15 +30,17 @@ ${trial ? `<p>${esc(trial)}</p>` : ''}
   };
 }
 
+export const canEmail = (env) => !!(env.RESEND_API_KEY && env.EMAIL_FROM);
+
 export async function sendEmail(env, to, mail) {
-  if (!env.RESEND_API_KEY || !env.EMAIL_FROM) throw new AppError('Email reports are not switched on yet. Use "Send to my WhatsApp" for now.');
+  if (!canEmail(env)) throw new AppError('Email reports are not switched on yet. Use "Send to my WhatsApp" for now.');
   const res = await fetch('https://api.resend.com/emails', {
-    method: 'POST',
+    method: 'POST', signal: AbortSignal.timeout(15000),
     headers: { authorization: 'Bearer ' + env.RESEND_API_KEY, 'content-type': 'application/json' },
     body: JSON.stringify({ from: env.EMAIL_FROM, to: [to], ...mail }),
   });
   if (!res.ok) {
-    console.error('resend', res.status, (await res.text()).slice(0, 200));
+    log('email_failed', { level: 'error', status: res.status });
     throw new AppError('The email could not be sent. Please try again later.');
   }
 }
