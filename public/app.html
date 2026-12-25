@@ -87,7 +87,7 @@ h2{font-size:22px;font-weight:800}
 .btn.block{width:100%}
 .btn svg{width:18px;height:18px;flex:none}
 .btn.done{background:var(--card2);color:var(--mute)}
-.empty{color:var(--mute);font-size:15px;padding:14px 4px}
+.empty{margin:0;color:var(--mute);font-size:15px;padding:14px 4px}
 
 /* members */
 .search{display:flex;gap:8px;margin:4px 0 12px}
@@ -166,6 +166,7 @@ nav a{position:relative}
 .alerts{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px}
 .alerts span{display:block;font-size:14px;color:var(--mute)}
 .alerts .btn{flex:none}
+@media(max-width:599px){.alerts{flex-direction:column;align-items:flex-start}}
 .err{color:var(--red);font-size:14px;font-weight:600}
 
 /* account, setup and plans */

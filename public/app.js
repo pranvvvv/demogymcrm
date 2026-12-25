@@ -216,13 +216,19 @@ V.add=()=>{
 };
 function updSum(){const el=$('#sum');if(!el)return;const p=S.plans.find(p=>p.name===form.plan)||S.plans[0];const st=$('#f-start').value||tdy();
   el.innerHTML='<div><span>Valid till</span><b>'+esc(nice(addMonths(st,p.months)))+'</b></div><div style="text-align:right"><span>'+esc(p.name)+' · '+esc(form.payment==='Paid'?'Paid':'Not paid')+'</span><b>'+esc(cur()+money($('#f-amount').value||0))+'</b></div>'}
+/* An empty list says why it is empty and who comes next. */
+function nobodyDue(){
+  const next=all().filter(c=>c.st==='active').sort((a,b)=>a.days-b.days)[0];
+  return '<p class="empty">Nobody needs a renewal reminder today. Members show up here '+rd()+' days before their plan ends.'+
+    (next?' Next is <b>'+esc(next.name)+'</b>, whose plan ends on '+esc(nice(next.expiry))+'.':'')+'</p>';
+}
 V.reminders=()=>{
   const s=stats();const recent=s.expired.filter(c=>c.days>=-30);
   return `<h1>Reminders</h1><p class="sub" style="margin:8px 0 16px">Each button opens WhatsApp with a clear message already typed. You just press send.</p>
   ${toRemind().length>1?'<button class="btn wa block" data-act="queue" style="margin-bottom:12px;min-height:54px">'+WA_ICON+'Remind all '+toRemind().length+', one after another</button>':''}
   ${alertCard()}
   <div class="grid" style="margin-top:0">
-  <section class="card"><h2>Ending in ${rd()} days <small>${s.soon.length}</small></h2><div class="list">${s.soon.map(c=>remRow(c,'soon','Remind')).join('')||'<p class="empty">All clear. No plans end soon.</p>'}</div></section>
+  <section class="card"><h2>Ending in ${rd()} days <small>${s.soon.length}</small></h2><div class="list">${s.soon.map(c=>remRow(c,'soon','Remind')).join('')||nobodyDue()}</div></section>
   <section class="card"><h2>Payment pending <small>${cur()}${money(s.due)}</small></h2><div class="list">${paged('pending',s.pending,c=>remRow(c,'pay','Ask'))||'<p class="empty">Everyone has paid.</p>'}</div></section>
   <section class="card"><h2>Expired, last 30 days <small>${recent.length}</small></h2><div class="list">${paged('expired',recent,c=>remRow(c,'expired','Win back'))||'<p class="empty">No recent expiries.</p>'}</div></section>
   </div>`;
@@ -391,6 +397,7 @@ document.addEventListener('click',e=>{
   if(a==='queue')startQueue();
   if(a==='skip')queueNext();
   if(a==='alerts')toggleAlerts(t);
+  if(a==='install'&&installer){const p=installer;installer=null;p.prompt();p.userChoice.then(()=>refresh(),()=>{})}
   if(a==='renew')renew(id);
   if(a==='edit'){closeSheet();const c=S.clients.find(x=>x.id===id);editId=id;form={plan:c.plan,start:c.start,payment:c.payment};
     if(view()==='add')render();else location.hash='#add'}
@@ -421,13 +428,22 @@ function queueNext(){
 }
 
 /* ---------- morning alert on this phone ---------- */
-let alertsOn=false;
+let alertsOn=false,installer=null;
+/* Android and desktop Chrome offer this when the app can be installed. */
+window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installer=e;if(view()==='reminders')refresh()});
+window.addEventListener('appinstalled',()=>{installer=null;if(view()==='reminders')refresh()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&view()==='reminders'&&!$('#scrim').classList.contains('on'))refresh()}); // back from browser settings
 const canAlert=MODE==='api'&&'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
 const phonePush=()=>navigator.serviceWorker.getRegistration().then(r=>r?r.pushManager.getSubscription():null);
 function alertCard(){
-  if(!canAlert)return '';
+  if(MODE!=='api')return '';
   const hr=Number(S.settings.reportHour)||7,at=(hr%12||12)+(hr>=12?' PM':' AM');
-  return '<div class="card alerts"><div><b>Morning alert</b><span>'+(alertsOn?'This phone gets an alert at '+at+' when plans are about to end.':'Get an alert at '+at+' when plans are about to end.')+'</span></div><button class="btn sm'+(alertsOn?'':' ink')+'" data-act="alerts">'+(alertsOn?'Turn off':'Turn on')+'</button></div>';
+  const card=(text,button='')=>'<div class="card alerts"><div><b>Morning alert</b><span>'+text+'</span></div>'+button+'</div>';
+  if(!canAlert)return card(/iPhone|iPad/.test(navigator.userAgent)?'On an iPhone, tap Share, then Add to Home Screen. Open GymOS from there to turn this on.':'This browser cannot show alerts. Open GymOS in Chrome to turn this on.');
+  if(Notification.permission==='denied')return card('Notifications are blocked for GymOS. Tap the icon beside the web address, open Permissions or Site settings, and allow Notifications. Then come back here.');
+  const install=installer?'<button class="btn sm" data-act="install">Add to home screen</button>':'';
+  return card((alertsOn?'This phone gets an alert at '+at+' when plans are about to end.':'Get an alert at '+at+' when plans are about to end.'),
+    '<div class="actions">'+install+'<button class="btn sm'+(alertsOn?'':' ink')+'" data-act="alerts">'+(alertsOn?'Turn off':'Turn on')+'</button></div>');
 }
 async function toggleAlerts(b){
   b.disabled=true;
@@ -441,6 +457,7 @@ async function toggleAlerts(b){
       const sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key});
       await api('/api/push-on',{endpoint:sub.endpoint});
       alertsOn=true;toast('Morning alert is on');
+      reg.showNotification('Morning alert is on',{body:'This is how GymOS will tell you when plans are about to end.',icon:'/icons/icon-192.png',tag:'morning'}).catch(()=>{});
     }
   }catch(e){toast(e.name==='AbortError'?'This browser could not turn on alerts.':e.message)}
   refresh();
