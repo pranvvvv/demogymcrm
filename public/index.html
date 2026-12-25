@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>GymOS: gym members, renewals and WhatsApp reminders</title>
-<meta name="description" content="Track gym members, payments and renewals from your phone. Everything is saved in your own Google Sheet. Free for 7 days.">
+<title>GymOS: for gyms and personal trainers</title>
+<meta name="description" content="Gyms track members, payments and renewals. Personal trainers track clients, sessions and their schedule. Everything is saved in your own Google Sheet. Free for 7 days.">
 <meta name="theme-color" content="#f1f0ed" media="(prefers-color-scheme:light)">
 <meta name="theme-color" content="#0b0b0d" media="(prefers-color-scheme:dark)">
 <link rel="manifest" href="/manifest.webmanifest">
@@ -25,7 +25,7 @@
       <p>Add members on your phone, see who has not paid, and send a WhatsApp reminder that is already typed. Every member is saved in your own Google Sheet.</p>
       <p class="alert" id="alert" role="alert" hidden></p>
       <div class="cta"><a class="btn google" href="/auth/google"><svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.7 1.2 9.2 3.6l6.9-6.9C35.9 2.4 30.5 0 24 0 14.6 0 6.5 5.4 2.6 13.2l8 6.2C12.4 13.7 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M47 24.6c0-1.6-.2-3.1-.4-4.6H24v9h12.9c-.6 3-2.2 5.5-4.8 7.2l7.7 6C44.4 38 47 32 47 24.6z"/><path fill="#FBBC05" d="M10.5 28.6a14.500 14.500 0 0 1 0-9.200l-8-6.200a24 24 0 0 0 0 21.600z"/><path fill="#34A853" d="M24 48c6.500 0 11.900-2.100 15.900-5.800l-7.700-6c-2.200 1.500-4.900 2.300-8.200 2.300-6.300 0-11.600-4.200-13.500-9.900l-8 6.200C6.500 42.600 14.600 48 24 48z"/></svg>Continue with Google</a><a class="btn" href="/app?demo">Try the demo</a></div>
-      <p class="small">Free for 7 days. No payment details needed. Personal trainer? <a href="/app?demo&amp;trainer">Try the trainer demo</a></p>
+      <p class="small">Free for 7 days. No payment details needed. Personal trainer? <a href="#trainers">See the trainer version</a></p>
     </div>
     <div class="shot"><img src="/app-home.jpg" width="780" height="1640" alt="The app's home screen, showing active members, plans ending soon and WhatsApp reminder buttons"></div>
   </div>
@@ -34,11 +34,11 @@
     <ol class="steps">
       <li><h3>Continue with Google</h3><p>Use the Gmail you already have. There is no new password.</p></li>
       <li><h3>Say if you run a gym or train clients</h3><p>Type your name. We make the Google Sheet for you, in your own Drive.</p></li>
-      <li><h3>Add your first member</h3><p>Name, number, plan and start date. The end date is worked out for you.</p></li>
+      <li><h3>Add your first member or client</h3><p>Name, number, plan and start date. The end date is worked out for you.</p></li>
     </ol>
   </section>
 
-  <section class="block"><h2>What it does every day</h2>
+  <section class="block"><h2>What it does for a gym</h2>
     <div class="does">
       <div><h3>Shows who is due</h3><p>Plans ending in the next 3 days sit at the top of your home screen.</p></div>
       <div><h3>Types the WhatsApp message</h3><p>Renewal, payment and welcome messages open ready to send. You press send.</p></div>
@@ -47,7 +47,37 @@
     </div>
   </section>
 
+  <section class="block" id="trainers">
+    <div class="split">
+      <div class="say">
+        <h2>Train clients yourself? There is a version for you</h2>
+        <p class="lead">Your day, every client's session count and your WhatsApp messages, in one app. Tap Done after a session and the count is kept for you.</p>
+        <div class="cta"><a class="btn google" href="/auth/google" data-for="trainer"><svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.7 1.2 9.2 3.6l6.9-6.9C35.9 2.4 30.5 0 24 0 14.6 0 6.5 5.4 2.6 13.2l8 6.2C12.4 13.7 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M47 24.6c0-1.6-.2-3.1-.4-4.6H24v9h12.9c-.6 3-2.2 5.5-4.8 7.2l7.7 6C44.4 38 47 32 47 24.6z"/><path fill="#FBBC05" d="M10.5 28.6a14.500 14.500 0 0 1 0-9.200l-8-6.200a24 24 0 0 0 0 21.600z"/><path fill="#34A853" d="M24 48c6.500 0 11.900-2.100 15.900-5.800l-7.700-6c-2.200 1.500-4.900 2.300-8.200 2.300-6.300 0-11.600-4.200-13.500-9.900l-8 6.200C6.500 42.600 14.600 48 24 48z"/></svg><span>Start as a trainer</span></a><a class="btn" href="/app?demo&amp;trainer">Try the trainer demo</a></div>
+        <p class="small">Sign in with Google. Free for 7 days, then the same price as for gyms.</p>
+      </div>
+      <div class="shot"><img src="/trainer-home.jpg" width="780" height="1640" loading="lazy" alt="The trainer's home screen, showing five sessions today with a Done button for each client"></div>
+    </div>
+    <div class="split flip">
+      <div class="say">
+        <h2>No more arguments over sessions left</h2>
+        <div class="does one">
+          <div><h3>Counts every session</h3><p>Each pack is a row of plates that fills up. Send the client the count and the dates on WhatsApp.</p></div>
+          <div><h3>Handles missed and cancelled</h3><p>A missed session counts as used. A cancelled one does not. You choose how many hours' notice you ask for.</p></div>
+          <div><h3>Shows progress</h3><p>Note weight and waist, see the change, and send it to the client.</p></div>
+        </div>
+      </div>
+      <div class="shot"><img src="/trainer-client.jpg" width="780" height="1640" loading="lazy" alt="A client's page, showing 8 of 12 sessions used, 4 left, and a weight chart going down"></div>
+    </div>
+    <div class="does">
+      <div><h3>Plans your week</h3><p>Set each client's usual days and time once. Move a session or add an extra one when plans change.</p></div>
+      <div><h3>Reminds clients about tomorrow</h3><p>Go through tomorrow's sessions one after another. Each message is already typed. You press send.</p></div>
+      <div><h3>Tells you who should renew</h3><p>See who is down to the last few sessions, whose pack is over and who has not paid.</p></div>
+      <div><h3>Shows the sessions you still owe</h3><p>Your report adds up the paid sessions you have yet to give, and about how much they are worth.</p></div>
+    </div>
+  </section>
+
   <section class="block" id="pricing"><h2>Pricing</h2>
+    <p class="lead">The same for gyms and personal trainers.</p>
     <div class="prices">
       <div><p><b>Free trial</b><span>7 days, everything included</span></p><strong>₹0</strong></div>
       <div><p><b>Monthly</b><span>₹600 a month</span></p><strong>₹600</strong></div>
@@ -56,8 +86,8 @@
     </div>
   </section>
 
-  <section class="block"><h2>Your members stay yours</h2>
-    <p style="max-width:40em;margin-top:16px;color:var(--mute)">Member names, numbers and payments are kept in a Google Sheet that you own. We ask Google only for the sheet this app makes or that you pick, not the rest of your Drive. If you stop using the app, the sheet is still there.</p>
+  <section class="block"><h2>Your members and clients stay yours</h2>
+    <p style="max-width:40em;margin-top:16px;color:var(--mute)">Names, numbers, payments and sessions are kept in a Google Sheet that you own. We ask Google only for the sheet this app makes or that you pick, not the rest of your Drive. If you stop using the app, the sheet is still there.</p>
     <div class="cta"><a class="btn google" href="/auth/google"><svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.7 1.2 9.2 3.6l6.9-6.9C35.9 2.4 30.5 0 24 0 14.6 0 6.5 5.4 2.6 13.2l8 6.2C12.4 13.7 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M47 24.6c0-1.6-.2-3.1-.4-4.6H24v9h12.9c-.6 3-2.2 5.5-4.8 7.2l7.7 6C44.4 38 47 32 47 24.6z"/><path fill="#FBBC05" d="M10.5 28.6a14.500 14.500 0 0 1 0-9.200l-8-6.200a24 24 0 0 0 0 21.600z"/><path fill="#34A853" d="M24 48c6.500 0 11.900-2.100 15.900-5.800l-7.700-6c-2.200 1.500-4.900 2.300-8.200 2.300-6.300 0-11.600-4.200-13.500-9.900l-8 6.200C6.500 42.600 14.600 48 24 48z"/></svg>Continue with Google</a></div>
   </section>
 </main>
