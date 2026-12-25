@@ -352,7 +352,7 @@ function collectRow(c){
 function collect(){
   const s=stats(),n=s.pending.length;
   openSheet('<div class="collect"><h2>Collect payments</h2>'+(n?
-    '<p class="sub">'+cur()+money(s.due)+' from '+(n===1?'1 member':n+' members')+'. Ask opens WhatsApp with the message ready.</p><div class="list">'+paged('collect',s.pending.sort((a,b)=>b.amount-a.amount),collectRow)+'</div>':
+    '<p class="sub">'+cur()+money(s.due)+' from '+people(n)+'. Ask opens WhatsApp with the message ready.</p><div class="list">'+paged('collect',s.pending.sort((a,b)=>b.amount-a.amount),collectRow)+'</div>':
     barbell('rack')+'<p class="empty">Everyone has paid.</p>')+'<button class="btn block" data-act="close">Done</button></div>');
 }
 function member(id,justPaid){

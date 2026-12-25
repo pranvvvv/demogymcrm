@@ -181,6 +181,7 @@ V.home=()=>{
     ${tm.length?`<section class="card"><h2>Tomorrow <small>${sessionsText(tm.length)}</small></h2><div class="list">${tm.map(s=>slotRow(s,wa(client(s.client),MSG.remind(client(s.client),s),'Remind','tmr'+keyOf(s)))).join('')}</div></section>`:''}
     <section class="card"><h2>This month <small><a href="#report">Full report</a></small></h2>
       <div class="kpis" style="margin-top:0">${kpi(m.collected,'Collected',cur())}${kpi(m.due,'Payment pending',cur())}${kpi(m.done.length,'Sessions taken')}${kpi(m.owed,'Paid, still to give')}</div>
+      ${m.pending.length?'<div class="actions" style="margin-top:12px"><button class="btn hot" data-act="collect">Collect payments</button></div>':''}
     </section>
     </div>
   </div>`;
