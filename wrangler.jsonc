@@ -6,11 +6,14 @@
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
-    "run_worker_first": ["/api", "/.well-known/*"]
+    "run_worker_first": ["/", "/api", "/api/*", "/auth/*", "/.well-known/*"]
   },
+  "durable_objects": { "bindings": [{ "name": "GYM", "class_name": "Gym" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Gym"] }],
+  "triggers": { "crons": ["*/10 * * * *"] },
+  // Pull request previews. They get no secrets, so pages and the demo work but sign-in does not.
+  "previews": { "durable_objects": { "bindings": [{ "name": "GYM", "class_name": "Gym" }] } },
   "keep_vars": true,
-  "vars": {
-    "GAS_URL": "https://script.google.com/macros/s/AKfycbxEidxPvLvBjPA6jQgpiLnh-7npai1BQI5zoTEaI5Tftu8HDI8e8JPT0w5Q9da8ZP2t/exec"
-  }
-  // Secret GAS_KEY: set it in the Cloudflare dashboard (Settings > Variables and secrets), never here.
+  "observability": { "enabled": true }
+  // Settings and secrets go in the Cloudflare dashboard, never here. The list is in SAAS-SETUP.md.
 }

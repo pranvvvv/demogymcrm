@@ -1,0 +1,125 @@
+/** Stand-ins for Google, Supabase and Resend, so tests run offline and touch no real account. */
+import { createHash } from 'node:crypto';
+
+const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json' } });
+const colIndex = (c) => c.charCodeAt(0) - 65;
+
+export function fakeServices() {
+  const f = {
+    profiles: new Map(), google_connections: new Map(), subscriptions: new Map(), users: new Map(),
+    sheets: new Map(), emails: [], calls: [], authRequests: new Map(),
+    nextUser: { sub: 'g1', email: 'owner@example.com', name: 'Asha Rao' },
+    scope: 'openid email profile https://www.googleapis.com/auth/drive.file',
+    grantRefresh: true, revoked: new Set(), emailDown: false, maxParallelWrites: 0,
+  };
+  let parallel = 0;
+
+  /** What a person does on Google's page: read the URL we send them to and come back with a code. */
+  f.approve = (location) => {
+    const u = new URL(location);
+    const code = 'code-' + Math.random();
+    f.authRequests.set(code, { q: u.searchParams, user: { ...f.nextUser } });
+    return u.searchParams.get('redirect_uri') + '?code=' + encodeURIComponent(code) + '&state=' + encodeURIComponent(u.searchParams.get('state'));
+  };
+
+  const rest = async (req, url) => {
+    if (req.headers.get('apikey') !== 'sb_secret_test') return json({ message: 'no key' }, 401);
+    const table = url.pathname.split('/').pop();
+    const pk = table === 'profiles' ? 'id' : 'user_id';
+    if (req.method === 'POST') {
+      const row = await req.json();
+      if (!f[table].has(row[pk])) {
+        const base = { subscriptions: { trial_ends_at: new Date(Date.now() + 7 * 864e5).toISOString(), plan: null, paid_until: null },
+          google_connections: { refresh_token_enc: null, spreadsheet_id: null, report_hour: 7, last_report_date: null },
+          profiles: { gym_name: '', whatsapp: '' } }[table];
+        f[table].set(row[pk], { ...base, ...row });
+      }
+      return new Response(null, { status: 201 });
+    }
+    if (req.method === 'PATCH') {
+      Object.assign(f[table].get(url.searchParams.get(pk).slice(3)), await req.json());
+      return new Response(null, { status: 204 });
+    }
+    if (table === 'profiles') {
+      const id = url.searchParams.get('id').slice(3);
+      const p = f.profiles.get(id);
+      return json(p ? [{ ...p, google_connections: f.google_connections.get(id), subscriptions: f.subscriptions.get(id) }] : []);
+    }
+    const [gte, lte] = ['gte', 'lte'].map((k) => Number(url.searchParams.getAll('report_hour').find((v) => v.startsWith(k)).slice(4)));
+    const day = url.searchParams.get('or').match(/lt\.([\d-]+)/)[1];
+    return json([...f.google_connections.values()].filter((g) => g.spreadsheet_id && g.refresh_token_enc && g.report_hour >= gte && g.report_hour <= lte &&
+      (!g.last_report_date || g.last_report_date < day)).map((g) => ({ user_id: g.user_id })));
+  };
+
+  const cellOf = (c) => { const v = c && c.userEnteredValue; return v ? v.numberValue ?? v.stringValue : ''; };
+  const sheets = async (req, url) => {
+    const tok = (req.headers.get('authorization') || '').slice(7);
+    if (!tok.startsWith('at-')) return json({ error: {} }, 401);
+    const path = decodeURIComponent(url.pathname.replace('/v4/spreadsheets', ''));
+    if (path === '') {
+      const doc = await req.json();
+      const id = 'sheet_' + String(f.sheets.size + 1).padStart(20, '0');
+      f.sheets.set(id, { owner: tok, doc, tabs: Object.fromEntries(doc.sheets.map((s) => [s.properties.title, {
+        id: s.properties.sheetId, rows: s.data[0].rowData.map((r) => (r.values || []).map(cellOf)).filter((r) => r.some((v) => v !== '')) }])) });
+      return json({ spreadsheetId: id });
+    }
+    const [, id, rest_] = path.match(/^\/([\w-]+)(.*)$/);
+    const s = f.sheets.get(id);
+    if (!s || s.owner !== tok) return json({ error: { message: 'Requested entity was not found.' } }, 404);
+    const range = (r) => { const m = r.match(/^(\w+)!([A-Z])(\d+):([A-Z])(\d*)$/); return { tab: s.tabs[m[1]], c1: colIndex(m[2]), r1: +m[3], c2: colIndex(m[4]), r2: m[5] ? +m[5] : Infinity }; };
+    if (req.method === 'GET' && rest_ === '') return json({ sheets: Object.entries(s.tabs).map(([title, t]) => ({ properties: { title, sheetId: t.id } })) });
+    if (rest_.startsWith('/values:batchGet')) return json({ valueRanges: url.searchParams.getAll('ranges').map((r) => {
+      const { tab, c1, r1, c2, r2 } = range(r);
+      return { values: tab.rows.slice(r1 - 1, r2).map((row) => row.slice(c1, c2 + 1)) }; }) });
+    f.maxParallelWrites = Math.max(f.maxParallelWrites, ++parallel);
+    await new Promise((r) => setTimeout(r, 5));
+    parallel--;
+    const body = await req.json();
+    if (rest_.includes(':append')) { range(rest_.slice(8, -7)).tab.rows.push(body.values[0]); return json({}); }
+    if (rest_ === ':batchUpdate') {
+      const d = body.requests[0].deleteDimension.range;
+      Object.values(s.tabs).find((t) => t.id === d.sheetId).rows.splice(d.startIndex, d.endIndex - d.startIndex);
+      return json({});
+    }
+    const { tab, c1, r1 } = range(rest_.slice(8));
+    body.values[0].forEach((v, i) => { tab.rows[r1 - 1][c1 + i] = v; });
+    return json({});
+  };
+
+  f.fetch = async (req) => {
+    const url = new URL(req.url);
+    f.calls.push(req.method + ' ' + url.host + url.pathname);
+    if (url.host === 'oauth2.googleapis.com') {
+      const p = new URLSearchParams(await req.text());
+      if (p.get('grant_type') === 'refresh_token') {
+        const sub = p.get('refresh_token').slice(3);
+        return f.revoked.has(sub) ? json({ error: 'invalid_grant' }, 400) : json({ access_token: 'at-' + sub, expires_in: 3600 });
+      }
+      const a = f.authRequests.get(p.get('code'));
+      f.authRequests.delete(p.get('code'));
+      const challenge = createHash('sha256').update(p.get('code_verifier')).digest('base64url');
+      if (!a || challenge !== a.q.get('code_challenge')) return json({ error: 'invalid_grant' }, 400);
+      return json({ access_token: 'at-' + a.user.sub, expires_in: 3600, scope: f.scope,
+        id_token: JSON.stringify({ ...a.user, nonce: a.q.get('nonce') }),
+        ...(f.grantRefresh || a.q.get('prompt') === 'consent' ? { refresh_token: 'rt-' + a.user.sub } : {}) });
+    }
+    if (url.host === 'test.supabase.co') {
+      if (url.pathname === '/auth/v1/token') {
+        const b = await req.json();
+        const t = JSON.parse(b.id_token);
+        if (createHash('sha256').update(b.nonce).digest('hex') !== t.nonce) return json({ error: 'bad nonce' }, 400);
+        const id = 'user-' + t.sub;
+        return json({ user: { id, email: t.email, user_metadata: { full_name: t.name } } });
+      }
+      return rest(req, url);
+    }
+    if (url.host === 'sheets.googleapis.com') return sheets(req, url);
+    if (url.host === 'api.resend.com') {
+      if (f.emailDown) return json({}, 500);
+      f.emails.push(await req.json());
+      return json({ id: 'e1' });
+    }
+    return json({ error: 'unexpected ' + url.host }, 500);
+  };
+  return f;
+}

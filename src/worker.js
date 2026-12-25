@@ -1,56 +1,162 @@
 /**
- * Cloudflare Worker for Gym CRM.
- * - Serves the app from /public (static assets).
- * - /api forwards to the Google Apps Script web app and adds the secret API key.
- * Settings (Cloudflare dashboard > Worker > Settings > Variables and secrets):
- *   GAS_URL  (text)   = Apps Script web app /exec URL  (also set in wrangler.jsonc)
- *   GAS_KEY  (secret) = same value as "API key" in the sheet's Settings tab
+ * Gym CRM SaaS on Cloudflare.
+ *   /               landing page, or the app if already signed in
+ *   /app            the gym app (public/app.html)
+ *   /auth/google    sign in with Google and allow Sheets, in one step
+ *   /api/*          account, sheet setup and gym actions
+ *   cron            morning report emails
+ * Settings are listed in SAAS-SETUP.md.
  */
-const ACTIONS = ['getData', 'saveClient', 'markPaid', 'renewClient', 'deleteClient', 'markReminded', 'sendReportNow'];
+import { b64url, hex, open, randomToken, seal, sha256 } from './crypto.js';
+import { authUrl, exchangeCode, hasSheetAccess } from './google.js';
+import { hourNow, today } from './gym.js';
+import { PLANS, TRIAL_DAYS, accessOf } from './plans.js';
+import { dueReports, ensureAccount, getAccount, signInWithGoogle, updateGoogle } from './supabase.js';
 
-const json = (obj, status = 200) =>
-  new Response(JSON.stringify(obj), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+export { Gym } from './gym-object.js';
 
-async function callGas(env, action, args) {
-  if (!env.GAS_URL) return { ok: false, error: 'GAS_URL is not set in Cloudflare.' };
-  const res = await fetch(env.GAS_URL, {
-    method: 'POST',
-    redirect: 'follow',
-    headers: { 'content-type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify({ action, args, key: env.GAS_KEY || '' }),
+const SESSION_DAYS = 30;
+const json = (obj, status = 200, headers = {}) =>
+  new Response(JSON.stringify(obj), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers } });
+const fail = (error, status, code) => json({ ok: false, error, code }, status);
+
+/* ---------------- cookies ---------------- */
+const cookieName = (url, name) => (url.protocol === 'https:' ? '__Host-' : '') + name;
+function cookie(url, name, value, maxAge) {
+  return `${cookieName(url, name)}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${url.protocol === 'https:' ? '; Secure' : ''}`;
+}
+function readCookie(request, url, name) {
+  const want = cookieName(url, name) + '=';
+  const hit = (request.headers.get('cookie') || '').split(/;\s*/).find((c) => c.startsWith(want));
+  return hit ? hit.slice(want.length) : '';
+}
+async function sessionUser(request, env, url) {
+  const raw = readCookie(request, url, 'session');
+  const text = raw && await open(env.APP_SECRET, 'session', raw);
+  const s = text ? JSON.parse(text) : null;
+  return s && s.exp > Date.now() ? s.uid : null;
+}
+const go = (location, cookies = []) => {
+  const h = new Headers({ location, 'cache-control': 'no-store' });
+  cookies.forEach((c) => h.append('set-cookie', c));
+  return new Response(null, { status: 302, headers: h });
+};
+
+/* ---------------- Google sign-in ---------------- */
+async function startSignIn(env, url, consent, hint) {
+  if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.SUPABASE_URL || !env.SUPABASE_SECRET_KEY || !env.APP_SECRET) return go('/?error=setup');
+  const flow = { state: randomToken(), nonce: randomToken(), verifier: randomToken(48), consent };
+  const to = authUrl(env, {
+    redirectUri: url.origin + '/auth/callback', state: flow.state, consent, hint,
+    nonceHash: hex(await sha256(flow.nonce)), challenge: b64url(await sha256(flow.verifier)),
   });
-  const text = await res.text();
+  return go(to, [cookie(url, 'flow', await seal(env.APP_SECRET, 'flow', JSON.stringify(flow)), 600)]);
+}
+
+async function finishSignIn(request, env, url) {
+  const clear = cookie(url, 'flow', '', 0);
+  const text = await open(env.APP_SECRET, 'flow', readCookie(request, url, 'flow'));
+  const flow = text && JSON.parse(text);
+  if (url.searchParams.get('error')) return go('/?error=cancelled', [clear]);
+  if (!flow || flow.state !== url.searchParams.get('state') || !url.searchParams.get('code')) return go('/?error=expired', [clear]);
   try {
-    return JSON.parse(text);
-  } catch {
-    if (/accounts\.google\.com|Sign in/i.test(text))
-      return { ok: false, error: 'Apps Script asked for a Google sign-in. Redeploy it with "Who has access: Anyone".' };
-    return { ok: false, error: 'Apps Script did not return JSON (status ' + res.status + '). Redeploy with a new version.' };
+    const t = await exchangeCode(env, url.searchParams.get('code'), flow.verifier, url.origin + '/auth/callback');
+    const user = await signInWithGoogle(env, { idToken: t.id_token, accessToken: t.access_token, nonce: flow.nonce });
+    await ensureAccount(env, user);
+    if (hasSheetAccess(t.scope)) {
+      if (t.refresh_token) {
+        await updateGoogle(env, user.id, { refresh_token_enc: await seal(env.APP_SECRET, 'google', t.refresh_token, user.id) });
+      } else if (!flow.consent) {
+        // Google only hands out the long-lived key on the permission screen, so show it if we have none.
+        const account = await getAccount(env, user.id);
+        if (!account.google.refresh_token_enc) return startSignIn(env, url, true, user.email);
+      }
+    }
+    const session = await seal(env.APP_SECRET, 'session', JSON.stringify({ uid: user.id, exp: Date.now() + SESSION_DAYS * 864e5 }));
+    return go('/app', [clear, cookie(url, 'session', session, SESSION_DAYS * 86400)]);
+  } catch (err) {
+    console.error('sign-in', err && err.message);
+    return go('/?error=failed', [clear]);
   }
+}
+
+/* ---------------- API ---------------- */
+async function api(request, env, url) {
+  const path = url.pathname;
+  if (path === '/api/plans' && request.method === 'GET') return json({ ok: true, data: { plans: PLANS, trialDays: TRIAL_DAYS } });
+
+  if (request.method !== 'GET') {
+    // Only our own pages may change anything.
+    if (request.headers.get('origin') !== url.origin) return fail('Not allowed', 403);
+    if (!/^application\/json/.test(request.headers.get('content-type') || '')) return fail('Not allowed', 415);
+  }
+  if (path === '/api/logout' && request.method === 'POST') return json({ ok: true }, 200, { 'set-cookie': cookie(url, 'session', '', 0) });
+
+  const uid = await sessionUser(request, env, url);
+  if (!uid) return fail('Please sign in.', 401, 'signed_out');
+
+  if (path === '/api/me' && request.method === 'GET') {
+    const a = await getAccount(env, uid);
+    if (!a) return json({ ok: false, error: 'Please sign in again.', code: 'signed_out' }, 401, { 'set-cookie': cookie(url, 'session', '', 0) });
+    const id = a.google.spreadsheet_id;
+    return json({ ok: true, data: {
+      name: a.name, email: a.email, gym: a.gym, whatsapp: a.whatsapp,
+      googleOk: !!a.google.refresh_token_enc, sheetUrl: id ? 'https://docs.google.com/spreadsheets/d/' + id + '/edit' : null,
+      access: accessOf(a.sub), plans: PLANS,
+      billing: false, // turns on when Razorpay is connected
+      picker: env.GOOGLE_API_KEY && env.GOOGLE_APP_ID ? { key: env.GOOGLE_API_KEY, appId: env.GOOGLE_APP_ID } : null,
+    } });
+  }
+  if (request.method !== 'POST') return fail('Not found', 404);
+
+  const body = await request.json().catch(() => null) || {};
+  const gym = env.GYM.get(env.GYM.idFromName(uid));
+  const run = async (job, ...args) => {
+    const out = await gym.run(uid, job, args);
+    return json(out, out.ok ? 200 : out.code === 'signed_out' ? 401 : out.code === 'plan_needed' ? 402 : 400);
+  };
+  if (path === '/api/setup') return run('setup', { gym: body.gym, whatsapp: body.whatsapp, replace: body.replace === true });
+  if (path === '/api/use-sheet') return run('useSheet', body.id);
+  if (path === '/api/picker-token') return run('pickerToken');
+  if (path === '/api') {
+    if (body.action === 'sendReportNow') return run('report', url.origin, true);
+    return run('action', String(body.action), Array.isArray(body.args) ? body.args : []);
+  }
+  return fail('Not found', 404);
+}
+
+/* ---------------- morning reports ---------------- */
+async function morningReports(env) {
+  if (!env.RESEND_API_KEY || !env.EMAIL_FROM || !env.APP_URL) return;
+  const due = await dueReports(env, today(), hourNow(), 20);
+  await Promise.all(due.map(async ({ user_id }) => {
+    const out = await env.GYM.get(env.GYM.idFromName(user_id)).run(user_id, 'report', [env.APP_URL.replace(/\/$/, ''), false]);
+    // Nobody to retry for: plan over, or Google must be reconnected in the app.
+    if (!out.ok && out.code) await updateGoogle(env, user_id, { last_report_date: today() });
+    else if (!out.ok) await updateGoogle(env, user_id, {}); // moves to the back of the queue
+  }));
 }
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    // Digital Asset Links for the Android app (removes the browser bar in the APK).
-    // Set TWA_PACKAGE and TWA_SHA256 in Cloudflare variables after building the APK.
-    if (url.pathname === '/.well-known/assetlinks.json') {
-      if (!env.TWA_PACKAGE || !env.TWA_SHA256) return new Response('Not configured', { status: 404 });
-      return json([{ relation: ['delegate_permission/common.handle_all_urls'],
-        target: { namespace: 'android_app', package_name: env.TWA_PACKAGE,
-          sha256_cert_fingerprints: String(env.TWA_SHA256).split(',').map(s => s.trim()).filter(Boolean) } }]);
-    }
-    if (url.pathname === '/api') {
-      try {
-        if (request.method === 'GET') return json(await callGas(env, 'getData', []));
-        if (request.method !== 'POST') return json({ ok: false, error: 'Method not allowed' }, 405);
-        const body = await request.json().catch(() => ({}));
-        if (!ACTIONS.includes(body.action)) return json({ ok: false, error: 'Unknown action' }, 400);
-        return json(await callGas(env, body.action, Array.isArray(body.args) ? body.args : []));
-      } catch (e) {
-        return json({ ok: false, error: String(e && e.message || e) }, 502);
+    try {
+      // Digital Asset Links for the Android app (removes the browser bar in the APK).
+      if (url.pathname === '/.well-known/assetlinks.json') {
+        if (!env.TWA_PACKAGE || !env.TWA_SHA256) return new Response('Not configured', { status: 404 });
+        return json([{ relation: ['delegate_permission/common.handle_all_urls'],
+          target: { namespace: 'android_app', package_name: env.TWA_PACKAGE,
+            sha256_cert_fingerprints: String(env.TWA_SHA256).split(',').map((s) => s.trim()).filter(Boolean) } }]);
       }
+      if (url.pathname === '/api' || url.pathname.startsWith('/api/')) return await api(request, env, url);
+      if (url.pathname === '/auth/google') return await startSignIn(env, url, url.searchParams.has('reconnect'));
+      if (url.pathname === '/auth/callback') return await finishSignIn(request, env, url);
+      if (url.pathname === '/' && !url.search && env.APP_SECRET && await sessionUser(request, env, url)) return go('/app');
+    } catch (err) {
+      console.error(err && err.stack || err);
+      return url.pathname.startsWith('/api') ? fail('Something went wrong. Please try again.', 500) : go('/?error=failed');
     }
     return env.ASSETS.fetch(request);
   },
+  async scheduled(_event, env, ctx) { ctx.waitUntil(morningReports(env)); },
 };

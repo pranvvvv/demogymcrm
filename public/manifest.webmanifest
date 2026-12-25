@@ -3,7 +3,7 @@
   "name": "My Gym CRM",
   "short_name": "My Gym",
   "description": "Add gym members, track payments and expiry, send WhatsApp reminders and see the daily report.",
-  "start_url": "/#home",
+  "start_url": "/app#home",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
@@ -19,8 +19,8 @@
     { "src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
   "shortcuts": [
-    { "name": "Add member", "url": "/#add", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] },
-    { "name": "Reminders", "url": "/#reminders", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] },
-    { "name": "Daily report", "url": "/#report", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] }
+    { "name": "Add member", "url": "/app#add", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Reminders", "url": "/app#reminders", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Daily report", "url": "/app#report", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] }
   ]
 }
