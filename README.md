@@ -1,15 +1,13 @@
-# Gym CRM
+# My Gym CRM
 
-Simple no-login gym CRM on Google Sheets + Apps Script.
+Gym owners sign in with Google, get their own Google Sheet, and track members, payments and renewals from their phone.
+7-day free trial, then ₹600 a month, ₹3,200 for 6 months or ₹7,000 a year.
 
-Flow: **Add form → Google Sheet → Dashboard → WhatsApp reminder → Morning report**
+- `public/` landing page, app (`app.html`), policy pages, icons
+- `src/` Cloudflare Worker: Google sign-in, sheet actions, trial and plans, morning report
+- `supabase/migrations/` customer account tables. Gym members are never stored there, only in each owner's sheet
+- `test/` automated tests
+- `SAAS-SETUP.md` how to go live
+- `APK-NOTES.md` how to build the Android APK
 
-- `Code.gs` – Apps Script backend (sheet read/write, daily report email, JSON API)
-- `Index.html` – mobile app UI (also runs as a demo with sample data when opened directly)
-- `appsscript.json` – Apps Script manifest
-- `SETUP.md` – step-by-step setup
-- `public/`, `src/worker.js`, `wrangler.jsonc` – Cloudflare Worker that hosts the app and proxies `/api`
-- `APK-NOTES.md` – how to build the Android APK
-- `CLOUDFLARE-NOTES.md` – API reference and Cloudflare Worker setup
-
-Never commit your API key; keep it in the sheet's Settings tab and in a Cloudflare secret.
+`Code.gs`, `Index.html`, `appsscript.json`, `SETUP.md` and `CLOUDFLARE-NOTES.md` belong to the original single-gym version.
