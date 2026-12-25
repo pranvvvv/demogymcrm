@@ -11,6 +11,8 @@
   "durable_objects": { "bindings": [{ "name": "GYM", "class_name": "Gym" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Gym"] }],
   "triggers": { "crons": ["*/10 * * * *"] },
+  // Pull request previews. They get no secrets, so pages and the demo work but sign-in does not.
+  "previews": { "durable_objects": { "bindings": [{ "name": "GYM", "class_name": "Gym" }] } },
   "keep_vars": true,
   "observability": { "enabled": true }
   // Settings and secrets go in the Cloudflare dashboard, never here. The list is in SAAS-SETUP.md.
