@@ -117,6 +117,19 @@ const MSG={
   welcome:c=>`Welcome to *${G()}*, ${first(c.name)}! 🎉\n\nYour *${c.plan}* membership is active from *${nice(c.start)}* to *${nice(c.expiry)}*.\nPayment: ${c.payment==='Paid'?'received ('+cur()+money(c.amount)+')':'pending ('+cur()+money(c.amount)+')'}\n\nWe'll remind you here before your plan ends. Let's get started! 💪`
 };
 const msg=(kind,c)=>(isT()?T.MSG:MSG)[kind](c);
+/* Calls open the phone's own dialer. A number typed wrongly in the sheet gets no Call button. */
+const CALL_ICON='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M5 3h4l2 5-2.6 1.7a12 12 0 0 0 5.9 5.9L16 13l5 2v4a2 2 0 0 1-2.2 2A17 17 0 0 1 3 5.2 2 2 0 0 1 5 3z"/></svg>';
+const EDIT_ICON='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M4 20l1-4.5L16 4.5l3.5 3.5L8.5 19zM13.5 7l3.5 3.5"/></svg>';
+function callBtn(c,cls='sm',label='Call'){
+  const p=phoneOf(c.phone);if(p.length<10||p.length>15)return '';
+  return '<a class="btn '+cls+'" href="tel:+'+p+'" aria-label="Call '+esc(c.name)+'">'+CALL_ICON+esc(label)+'</a>';
+}
+/* The row under a member's name: call, open the WhatsApp chat with nothing typed, edit. */
+function quick(c){
+  const p=phoneOf(c.phone),ok=p.length>=10&&p.length<=15;
+  return '<div class="quick">'+callBtn(c,'')+(ok?'<a class="btn chat" target="_blank" rel="noopener" href="https://wa.me/'+p+'" aria-label="Open WhatsApp chat with '+esc(c.name)+'">'+WA_ICON+'WhatsApp</a>':'')+
+    '<button class="btn" data-act="edit" data-id="'+esc(c.id)+'">'+EDIT_ICON+'Edit</button></div>';
+}
 const waUrl=(p,t)=>'https://wa.me/'+String(p).replace(/\D/g,'')+'?text='+encodeURIComponent(t);
 const kindOf=c=>c.st==='expired'?'expired':c.st==='soon'?'soon':c.payment!=='Paid'?'pay':'soon';
 function waBtn(c,kind,label,sm=true){
@@ -345,7 +358,7 @@ function closeSheet(){
 /* Everyone who still has to pay: ask on WhatsApp, or tick them off once the money is in. */
 function collectRow(c){
   return '<div class="row"><button class="who" data-open="'+esc(c.id)+'"><b>'+esc(c.name)+'</b><span>'+esc(cur()+money(c.amount)+' · '+c.plan)+'</span></button>'+
-    waBtn(c,'pay','Ask').replace('Sent today','Sent')+'<button class="btn sm" data-act="got" data-id="'+esc(c.id)+'" aria-label="Mark '+esc(c.name)+' as paid">Paid</button></div>';
+    callBtn(c,'sm round','')+waBtn(c,'pay','Ask').replace('Sent today','Sent')+'<button class="btn sm" data-act="got" data-id="'+esc(c.id)+'" aria-label="Mark '+esc(c.name)+' as paid">Paid</button></div>';
 }
 function collect(){
   const s=stats(),n=s.pending.length;
@@ -353,22 +366,28 @@ function collect(){
     '<p class="sub">'+cur()+money(s.due)+' from '+people(n)+'. Ask opens WhatsApp with the message ready.</p><div class="list">'+paged('collect',s.pending.sort((a,b)=>b.amount-a.amount),collectRow)+'</div>':
     barbell('rack')+'<p class="empty">Everyone has paid.</p>')+'<button class="btn block" data-act="close">Done</button></div>');
 }
+/* How far the plan has run, from its first day to its last. */
+function ranFor(c){
+  const total=Math.max(1,Math.round((pd(c.expiry)-pd(c.start))/864e5)+1),used=Math.min(total,Math.max(0,total-c.days-1));
+  return '<div class="span '+c.st+'"><div class="track" role="img" aria-label="'+used+' of '+total+' days used"><i style="width:'+(used/total*100).toFixed(1)+'%"></i></div>'+
+    '<div><span>Started<b>'+esc(nice(c.start))+'</b></span><span>Valid till<b>'+esc(nice(c.expiry))+'</b></span></div></div>';
+}
 function member(id,justPaid){
   if(isT())return T.member(id,justPaid);
   const c=info(S.clients.find(x=>x.id===id)||{});if(!c.id)return;
-  const k=kindOf(c);
+  const k=kindOf(c),calm=c.st==='active'&&c.payment==='Paid'; // nothing to ask for yet, so the reminder is a small button
   openSheet(`<div style="display:flex;gap:12px;align-items:center"><span class="av ${c.st}" style="width:52px;height:52px;font-size:18px">${esc(initials(c.name))}</span>
     <div class="who"><h2 style="font-size:24px">${esc(c.name)}</h2><span>${esc(fmtPhone(c.phone))}</span></div></div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:12px">${stPill(c)}${justPaid?payPill(c).replace('p-paid','p-paid stamp'):payPill(c)}</div>
-    <dl class="dl"><dt>Plan</dt><dd>${esc(c.plan)}</dd><dt>Started</dt><dd>${esc(nice(c.start))}</dd><dt>Valid till</dt><dd>${esc(nice(c.expiry))}</dd>
+    ${quick(c)}${ranFor(c)}
+    <dl class="dl"><dt>Plan</dt><dd>${esc(c.plan)}</dd>
     <dt>Amount</dt><dd>${esc(cur()+money(c.amount))}</dd>${c.paidOn?'<dt>Paid on</dt><dd>'+esc(nice(c.paidOn))+'</dd>':''}${c.reminded?'<dt>Last reminder</dt><dd>'+esc(nice(c.reminded))+'</dd>':''}${c.notes?'<dt>Notes</dt><dd>'+esc(c.notes)+'</dd>':''}</dl>
     <div class="sact">
-      <div class="full">${waBtn(c,k,k==='expired'?'Send win-back message':k==='pay'?'Send payment reminder':'Send renewal reminder',false).replace('class="btn wa','class="btn wa block')}</div>
+      ${calm?'':'<div class="full">'+waBtn(c,k,k==='expired'?'Send win-back message':k==='pay'?'Send payment reminder':'Send renewal reminder',false).replace('class="btn wa','class="btn wa block')+'</div>'}
       ${c.payment!=='Paid'?'<button class="btn ink" data-act="paid" data-id="'+esc(c.id)+'">Mark as paid</button>':''}
       <button class="btn hot${c.payment!=='Paid'?'':' full'}" data-act="renew" data-id="${esc(c.id)}">Renew plan</button>
-      ${waBtn(c,'welcome','Welcome msg').replace('btn wa sm','btn sm')}
-      <button class="btn sm" data-act="edit" data-id="${esc(c.id)}">Edit</button>
-      <button class="btn sm full" data-act="del" data-id="${esc(c.id)}" style="color:var(--red)">Delete member</button>
+      ${calm?waBtn(c,k,'Send reminder').replace('btn wa sm','btn sm'):''}${waBtn(c,'welcome','Welcome msg').replace('btn wa sm','btn sm'+(calm?'':' full'))}
+      <button class="btn sm full quiet" data-act="del" data-id="${esc(c.id)}" style="color:var(--red)">Delete member</button>
     </div>`);
 }
 function renew(id){
@@ -607,7 +626,7 @@ function queueNext(){
   if(!c){closeSheet();toast('All reminders done');return}
   c=info(c);const kind=c.st==='expired'?'expired':'soon',text=q.text||msg(kind,c);
   openSheet(`<div class="queue"><p class="sub" style="margin:0 0 10px">${queueAt+1} of ${queue.length}</p><div class="bar solo"><div><i style="--c:#1fa855;width:${((queueAt+1)/queue.length*100).toFixed(1)}%"></i></div></div>
-    <h2 style="font-size:26px">${esc(c.name)}</h2><p class="sub" style="margin:6px 0 14px">${esc(q.sub||c.plan+' · '+left(c))}</p>
+    <div class="named"><div><h2 style="font-size:26px">${esc(c.name)}</h2><p class="sub" style="margin:6px 0 14px">${esc(q.sub||c.plan+' · '+left(c))}</p></div>${callBtn(c)}</div>
     <pre class="rep" style="background:var(--card)">${esc(text)}</pre>
     <div class="sact"><div class="full">${q.text?T.wa(c,text,'Open WhatsApp',q.key,'block'):waBtn(c,kind,'Open WhatsApp',false).replace('class="btn wa','class="btn wa block')}</div>
     <button class="btn" data-act="close">Stop</button><button class="btn" data-act="skip">Skip</button></div>
@@ -759,7 +778,7 @@ function settingsList(){
     '<div class="sets"><'+(ME?'button type="button" data-go="logout"':'a href="/auth/google"')+' class="set leave">'+(ME?'Sign out</button>':'Continue with Google</a>')+'</div>';
 }
 V.settings=()=>'<h1>Settings</h1><div class="settings">'+settingsList()+'</div>';
-const T=trainerApp({state:()=>S,on:isT,view,esc,nice,short,first,initials,money,cur,tdy,rd,when,all,openSheet,closeSheet,run,tryRun,toast,render,refresh,$,WA_ICON,waUrl,waBtn,row,remRow,paged,plateOf,popTop:t=>popTop(t),
+const T=trainerApp({callBtn,quick,state:()=>S,on:isT,view,esc,nice,short,first,initials,money,cur,tdy,rd,when,all,openSheet,closeSheet,run,tryRun,toast,render,refresh,$,WA_ICON,waUrl,waBtn,row,remRow,paged,plateOf,popTop:t=>popTop(t),
   refuse:(...a)=>refuse(...a),DAY,pd,fmtPhone,startQueue:l=>startQueue(l),queueNext:()=>queueNext(),alertCard:()=>alertCard(),payPill,kindOf,daysLeftText,more:k=>{shown[k]=(shown[k]||PAGE)+PAGE}});
 const TV={...T.V,members:V.members,settings:V.settings};
 
