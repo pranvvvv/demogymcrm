@@ -8,6 +8,7 @@
     "deploy": "node scripts/deploy.mjs"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
     "miniflare": "^5.20261217.1",
     "wrangler": "^4.177.0"
   }
