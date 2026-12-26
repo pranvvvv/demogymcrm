@@ -5,7 +5,7 @@ Merging to `main` makes Cloudflare replace the current live app, so finish steps
 Never put secrets in GitHub or in chat.
 
 ## 1. Supabase
-1. SQL Editor > New query > paste `supabase/migrations/0001_saas.sql` > Run. Do the same with `0002_kind_and_trial_mail.sql`.
+1. SQL Editor > New query > paste `supabase/migrations/0001_saas.sql` > Run. Do the same with `0002_kind_and_trial_mail.sql` and `0003_admin.sql`.
 2. Project Settings > API Keys: copy a **secret** key (starts with `sb_secret_`).
 3. After step 2 below: Authentication > Sign In / Providers > Google > turn on, paste the Google client ID, save. The secret is not needed there.
 
@@ -59,8 +59,16 @@ Reaching real members needs each gym's own WhatsApp Business number, approved wo
 - **Rollback:** Cloudflare > gymcrm > Settings > Build > Deploy command: `npm run deploy`. It tests, deploys, checks the live app and puts the previous version back if a check fails.
 
 ## 8. Payments (later)
-Razorpay is not connected. Until it is, an account locks when its 7 days end. To open one by hand, set `plan` and
-`paid_until` for that user in the Supabase `subscriptions` table. Prices live in `src/plans.js` (and on the landing and terms pages; a test checks they match).
+Razorpay is not connected. Until it is, an account locks when its 7 days end. To open one by hand, use the admin dashboard:
+**Give free days**, or **Record payment** for money you received yourself. When Razorpay is added, save its payments with the
+`add_payment` function too, so they count in MRR. Prices live in `src/plans.js` (and on the landing and terms pages; a test checks they match).
+
+## 9. Admin dashboard
+`APP/admin`, or **Admin dashboard** in the app's side panel. Only `pranavdevlpr18@gmail.com` gets in; set `ADMIN_EMAIL` (Text) in Cloudflare to use another Google account.
+`APP/admin?demo` shows it with made-up accounts. Run migration `0003_admin.sql` **before** merging this version, or trial emails and visit counts fail.
+- **MRR** counts payments that cover today, spread over their months. Trials and free days add nothing.
+- A new name or number is saved in the owner's sheet the next time they open the app, because the sheet has the last word.
+- Gym members are never shown: GymOS does not have them.
 
 ## For developers
 - `npm install`, `npm test` (uses fake Google, Supabase and Resend), `npm run dev` (put the settings in `.dev.vars`).

@@ -7,7 +7,7 @@ const colIndex = (c) => c.charCodeAt(0) - 65;
 export function fakeServices() {
   const f = {
     profiles: new Map(), google_connections: new Map(), subscriptions: new Map(), users: new Map(),
-    sheets: new Map(), emails: [], pushes: [], whatsapp: [], calls: [], authRequests: new Map(),
+    sheets: new Map(), emails: [], pushes: [], whatsapp: [], calls: [], rpc: [], adminLog: [], authRequests: new Map(),
     nextUser: { sub: 'g1', email: 'owner@example.com', name: 'Asha Rao' },
     scope: 'openid email profile https://www.googleapis.com/auth/drive.file',
     grantRefresh: true, revoked: new Set(), emailDown: false, maxParallelWrites: 0,
@@ -25,6 +25,15 @@ export function fakeServices() {
   const rest = async (req, url) => {
     if (req.headers.get('apikey') !== 'sb_secret_test') return json({ message: 'no key' }, 401);
     const table = url.pathname.split('/').pop();
+    if (url.pathname.includes('/rpc/')) {
+      const a = await req.json();
+      f.rpc.push([table, a]);
+      if (table === 'admin_data') return json({ users: [...f.profiles.values()].map((p) => ({ id: p.id, email: p.email, name: p.name, gym: p.gym_name, whatsapp: p.whatsapp, kind: p.kind, pending: p.pending_edit, note: p.admin_note, ...f.subscriptions.get(p.id) })), payments: [], usage: [], log: f.adminLog, errors: [], errorsDay: 0 });
+      if (table === 'undo_payment') return json(false);
+      return table === 'add_payment' ? json('2027-01-26T00:00:00+00:00') : new Response(null, { status: 204 });
+    }
+    if (table === 'admin_log') { if (req.method === 'POST') f.adminLog.push(await req.json()); return new Response(null, { status: 201 }); }
+    if (table === 'payments') return new Response(null, { status: 204 });
     const pk = table === 'profiles' ? 'id' : 'user_id';
     if (req.method === 'POST') {
       const row = await req.json();
@@ -128,6 +137,10 @@ export function fakeServices() {
         if (createHash('sha256').update(b.nonce).digest('hex') !== t.nonce) return json({ error: 'bad nonce' }, 400);
         const id = 'user-' + t.sub;
         return json({ user: { id, email: t.email, user_metadata: { full_name: t.name } } });
+      }
+      if (url.pathname.startsWith('/auth/v1/admin/users/') && req.method === 'DELETE') {
+        for (const t of ['profiles', 'google_connections', 'subscriptions']) f[t].delete(url.pathname.split('/').pop());
+        return json({});
       }
       return rest(req, url);
     }

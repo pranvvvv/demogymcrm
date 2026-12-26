@@ -12,7 +12,7 @@ import { accessOf } from './plans.js';
 import { checkEndpoint, newPushKeys, sendPush } from './push.js';
 import { nice } from './report.js';
 import { open } from './crypto.js';
-import { getAccount, updateGoogle, updateProfile } from './supabase.js';
+import { getAccount, saveError, updateGoogle, updateProfile } from './supabase.js';
 import { newTrainerDoc, openAnySheet } from './trainer.js';
 import { sendReminder, testNumbers } from './whatsapp.js';
 
@@ -35,7 +35,10 @@ export class Gym extends DurableObject {
         if (!accessOf(account.sub).ok) throw new AppError('Your plan has ended.', 'plan_needed');
         return { ok: true, data: await this[job](account, ...args) };
       } catch (err) {
-        if (!(err instanceof AppError)) logError('gym_job_failed', err, { job });
+        if (!(err instanceof AppError)) {
+          logError('gym_job_failed', err, { job });
+          this.ctx.waitUntil(saveError(this.env, job, err, userId));
+        }
         // Whatever went wrong may be fixed outside (payment, sign-in, sheet), so look again next time.
         this.known = this.tabs = null;
         return { ok: false, error: err instanceof AppError ? err.message : 'Something went wrong. Please try again.', code: err.code };
@@ -53,6 +56,8 @@ export class Gym extends DurableObject {
   }
   /** Opening the app or signing in always looks at the account afresh. */
   async refresh(userId) { this.known = null; return this.account(userId); }
+  /** The account was deleted: nothing of it stays here. */
+  async forget() { this.known = this.key = this.tabs = null; await this.ctx.storage.deleteAll(); }
 
   async token({ id, google }) {
     const sealed = google.refresh_token_enc;
@@ -81,6 +86,7 @@ export class Gym extends DurableObject {
   async action(account, name, args, once) {
     if (name !== 'getData' && !ACTIONS.includes(name)) throw new AppError('Unknown action');
     const sheet = await this.sheet(account);
+    if (account.pending) await this.applyEdit(account, sheet);
     await this.matchAccount(account, sheet.settings);
     if (name === 'getData') return sheet.data();
     if (!sheet[name]) throw new AppError('Unknown action');
@@ -91,6 +97,17 @@ export class Gym extends DurableObject {
     if (name === 'saveSettings') await this.matchAccount(account, sheet.settings);
     if (once) await this.ctx.storage.put('done', [...done, once].slice(-KEEP_IDS));
     return data;
+  }
+
+  /** A name or number changed by the admin goes into the owner's sheet, while the owner is using the app. */
+  async applyEdit(account, sheet) {
+    try {
+      const changes = Object.entries(account.pending).map(([k, to]) => [k, { from: sheet.settings[k], to }]);
+      await sheet.saveSettings(Object.fromEntries(changes));
+      if (this.tabs) this.tabs.info = sheet.info;
+      await updateProfile(this.env, account.id, { pending_edit: null });
+      account.pending = null;
+    } catch (err) { logError('admin_edit_failed', err); } // tried again on the next visit
   }
 
   async saveGoogle(account, patch) {

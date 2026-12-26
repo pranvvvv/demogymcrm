@@ -15,8 +15,11 @@ export const plansFor = (kind) => PLANS[kind] || PLANS.gym;
 export function accessOf(sub, now = Date.now()) {
   const trialEnds = sub && sub.trial_ends_at ? Date.parse(sub.trial_ends_at) : 0;
   const paidUntil = sub && sub.paid_until ? Date.parse(sub.paid_until) : 0;
+  const freeUntil = sub && sub.free_until ? Date.parse(sub.free_until) : 0; // free days given in the admin dashboard
   const daysLeft = (t) => Math.max(0, Math.ceil((t - now) / 864e5));
+  if (sub && sub.blocked_at) return { ok: false, status: 'blocked', plan: sub.plan || null, until: null, daysLeft: 0 };
   if (paidUntil > now) return { ok: true, status: 'paid', plan: sub.plan, until: sub.paid_until, daysLeft: daysLeft(paidUntil) };
+  if (freeUntil > now && freeUntil >= trialEnds) return { ok: true, status: 'free', plan: null, until: sub.free_until, daysLeft: daysLeft(freeUntil) };
   if (trialEnds > now) return { ok: true, status: 'trial', plan: null, until: sub.trial_ends_at, daysLeft: daysLeft(trialEnds) };
-  return { ok: false, status: paidUntil ? 'plan_ended' : 'trial_ended', plan: (sub && sub.plan) || null, until: null, daysLeft: 0 };
+  return { ok: false, status: paidUntil ? 'plan_ended' : freeUntil ? 'free_ended' : 'trial_ended', plan: (sub && sub.plan) || null, until: null, daysLeft: 0 };
 }

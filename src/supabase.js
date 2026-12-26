@@ -38,7 +38,7 @@ export async function getAccount(env, userId) {
   const p = rows && rows[0];
   if (!p) return null;
   const one = (v) => (Array.isArray(v) ? v[0] : v) || {};
-  return { id: p.id, email: p.email, name: p.name, gym: p.gym_name, whatsapp: p.whatsapp, kind: p.kind, google: one(p.google_connections), sub: one(p.subscriptions) };
+  return { id: p.id, email: p.email, name: p.name, gym: p.gym_name, whatsapp: p.whatsapp, kind: p.kind, pending: p.pending_edit, google: one(p.google_connections), sub: one(p.subscriptions) };
 }
 
 export const updateProfile = (env, userId, patch) =>
@@ -57,9 +57,9 @@ export async function dueReports(env, today, hour, limit) {
 }
 
 const DAY = 864e5, stamp = (t) => q(new Date(t).toISOString());
-/** Unpaid accounts whose trial ends within `days` and who have not been told, or whose trial ended in the last two days. */
+/** Unpaid accounts, without free days from the admin, whose trial ends within `days` and who have not been told, or whose trial ended in the last two days. */
 export async function trialsToMail(env, days, limit, now = Date.now()) {
-  const list = async (mail, from, to, told) => (await sb(env, 'GET', '/rest/v1/subscriptions?select=user_id,trial_ends_at,profiles(email,gym_name,kind)&paid_until=is.null' +
+  const list = async (mail, from, to, told) => (await sb(env, 'GET', '/rest/v1/subscriptions?select=user_id,trial_ends_at,profiles(email,gym_name,kind)&paid_until=is.null&free_until=is.null&blocked_at=is.null' +
     '&trial_ends_at=gt.' + stamp(from) + '&trial_ends_at=lte.' + stamp(to) + told + '&order=trial_ends_at.asc&limit=' + limit)).map((r) => ({ ...r, mail }));
   return [
     ...await list('soon', now, now + days * DAY, '&trial_mail=is.null'),
@@ -68,3 +68,29 @@ export async function trialsToMail(env, days, limit, now = Date.now()) {
 }
 export const markTrialMail = (env, userId, trial_mail) =>
   sb(env, 'PATCH', '/rest/v1/subscriptions?user_id=eq.' + q(userId), { body: { trial_mail }, prefer: 'return=minimal' });
+
+/* ---------------- what the admin dashboard needs ---------------- */
+const rpc = (env, name, args) => sb(env, 'POST', '/rest/v1/rpc/' + name, { body: args });
+
+export const adminData = (env, day) => rpc(env, 'admin_data', { p_today: day });
+export const adminLog = (env, line) => sb(env, 'POST', '/rest/v1/admin_log', { body: line, prefer: 'return=minimal' });
+export const updateSub = (env, userId, patch) =>
+  sb(env, 'PATCH', '/rest/v1/subscriptions?user_id=eq.' + q(userId), { body: { ...patch, updated_at: new Date().toISOString() }, prefer: 'return=minimal' });
+export const addPayment = (env, { user, plan, months, paise, via, ref, note }) =>
+  rpc(env, 'add_payment', { p_user: user, p_plan: plan, p_months: months, p_amount_paise: paise, p_provider: via, p_ref: ref, p_note: note });
+export const undoPayment = (env, userId, id) => rpc(env, 'undo_payment', { p_user: userId, p_id: id });
+/** Before an account is deleted: its payments stop counting as monthly revenue from today, and its log lines lose their details. */
+export async function endPayments(env, userId) {
+  const now = new Date().toISOString();
+  await sb(env, 'PATCH', '/rest/v1/payments?user_id=eq.' + q(userId) + '&period_end=gt.' + q(now), { body: { period_end: now }, prefer: 'return=minimal' });
+  await sb(env, 'PATCH', '/rest/v1/admin_log?user_id=eq.' + q(userId), { body: { detail: '' }, prefer: 'return=minimal' });
+}
+/** Takes the account rows with it. */
+export const deleteUser = (env, userId) => sb(env, 'DELETE', '/auth/v1/admin/users/' + q(userId));
+
+/* These two only count. If they fail, the owner's own work goes on. */
+export const logUse = (env, userId, day, opens, saves) =>
+  rpc(env, 'log_use', { p_user: userId, p_day: day, p_opens: opens, p_saves: saves }).catch(() => {});
+/** Quoted parts can hold what someone typed, so they are cut out. */
+export const saveError = (env, place, err, userId = null) =>
+  rpc(env, 'log_error', { p_place: place, p_message: String((err && err.message) || err).replace(/(["'`]).*\1/gs, '…').slice(0, 300), p_user: userId }).catch(() => {});
