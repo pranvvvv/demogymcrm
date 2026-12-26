@@ -116,6 +116,17 @@ box-shadow:inset 0 1px 0 #ffffff26,0 18px 34px -20px #000000b3}
 .btn.done{background:var(--card2);color:var(--mute);box-shadow:none}
 .btn:disabled{opacity:.6}
 .btn:active,.hstat:active{transform:translateY(3px);box-shadow:inset 0 2px 4px #00000033,0 0 0 var(--lip,#0b0b0d)}
+.btn.quiet{background:none;box-shadow:none}.btn.quiet:active{transform:none;opacity:.6}
+.btn.round{width:38px;padding:0}
+.quick{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:8px;margin-top:14px}
+.quick .btn{flex-direction:column;gap:3px;min-height:60px;padding:0 4px;border-radius:18px;font-size:13px;line-height:1.2}
+.quick svg{width:22px;height:22px}.quick .chat svg{color:light-dark(#128c43,#3ae07a)}.quick .btn[href^="tel"] svg{color:var(--hot2)}
+.span{margin-top:18px}.span .track{height:8px;border-radius:4px;background:var(--card2);overflow:hidden}
+.span i{display:block;height:100%;border-radius:4px;background:var(--blue)}.span.soon i{background:var(--hot)}.span.expired i{background:var(--red)}
+.span>div:last-child{display:flex;justify-content:space-between;margin-top:8px}.span span{font-size:13px;color:var(--mute)}.span span+span{text-align:right}
+.span b{display:block;font-size:15px;font-weight:600;color:var(--ink)}
+@media(max-width:374px){.collect .row{gap:6px}.collect .btn.wa svg{display:none}}
+.named{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}.named .btn{flex:none}
 .empty{margin:0;color:var(--mute);font-size:15px;padding:8px 0}
 .rack{display:block;width:150px;margin:4px 0 10px}
 

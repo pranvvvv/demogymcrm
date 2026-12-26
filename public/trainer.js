@@ -2,7 +2,7 @@
 import {WEEK,cleanDays,counts,daysBetween,packOf,plusDays,schedule,standing,unmarked,wantsReminder,weekday} from './trainer-rules.js';
 
 export function trainerApp(x){
-const {esc,nice,short,first,initials,money,cur,tdy,all,openSheet,closeSheet,run,tryRun,toast,render,refresh,$,WA_ICON,waUrl,waBtn,row,remRow,paged,plateOf,barbell,popTop,refuse,DAY,pd,fmtPhone,startQueue,hourText}=x;
+const {callBtn,quick,esc,nice,short,first,initials,money,cur,tdy,all,openSheet,closeSheet,run,tryRun,toast,render,refresh,$,WA_ICON,waUrl,waBtn,row,remRow,paged,plateOf,barbell,popTop,refuse,DAY,pd,fmtPhone,startQueue,hourText}=x;
 const S=()=>x.state(),set=()=>S().settings,G=()=>set().gym||'your trainer';
 const log=()=>S().sessions||[],body=()=>S().progress||[];
 const data=()=>({clients:S().clients,sessions:log(),today:tdy()});
@@ -98,7 +98,7 @@ function slotCard(key){
     '<div class="group"><div class="chg"><span>'+esc(fullDay(s.date))+'</span><b>'+esc(clock(s.time))+'</b></div><div class="chg"><span>'+(over(s,c)?'Pack finished':open?'This will be':'Marked as '+s.status.toLowerCase())+'</span><b>'+esc(s.n?ofPack(s.n,c):s.status==='Cancelled'?'Does not count':'Earlier pack')+'</b></div>'+(note?'<div class="chg"><span>Remember</span>'+esc(note)+'</div>':'')+'</div>'+
     (open?(here?b('Done','Done',' hot block')+'<div class="sact">'+b('Missed','Missed, count it')+b('Cancelled','Cancelled')+'</div>':wa(c,MSG.remind(c,s),'Remind '+first(c.name),'tmr'+keyOf(s),'block')+'<div class="sact">'+b('Cancelled','Cancel it','')+'<button class="btn" data-move="'+k+'">Move it</button></div>')
       :(s.status==='Cancelled'?wa(c,MSG.cancelled(c,s),'Tell '+first(c.name),'','block'):wa(c,s.status==='Done'?MSG.done(c,s):MSG.missed(c,s),'Send count',s.status==='Done'?'done'+s.id:'','block'))+b('Planned','Undo',' block'))+
-    '<div class="sact">'+(open&&here?'<button class="btn sm" data-move="'+k+'">Move it</button>':'')+'<button class="btn sm'+(open&&here?'':' full')+'" data-open="'+esc(c.id)+'">Open '+esc(first(c.name))+'</button></div></div>','pop');
+    '<div class="sact">'+(open&&here?'<button class="btn sm" data-move="'+k+'">Move it</button>':'')+callBtn(c)+'<button class="btn sm'+(!(open&&here)===!!callBtn(c)?'':' full')+'" data-open="'+esc(c.id)+'">Open '+esc(first(c.name))+'</button></div></div>','pop');
 }
 /* After a change the client should know about: one tap tells them. */
 function tell(c,title,text){
@@ -248,21 +248,21 @@ function member(id,justPaid){
   const past=log().filter(s=>s.client===id&&s.pack===c.pack&&s.status!=='Planned').sort((a,b)=>b.date.localeCompare(a.date));
   openSheet(`<div style="display:flex;gap:12px;align-items:center"><span class="av ${c.st}" style="width:52px;height:52px;font-size:18px">${esc(initials(c.name))}</span>
     <div class="who"><h2 style="font-size:24px">${esc(c.name)}</h2><span>${esc(fmtPhone(c.phone))}</span></div>${x.payPill(c).replace('p-paid',justPaid?'p-paid stamp':'p-paid')}</div>
-    ${punch(c)}
+    ${quick(c)}${punch(c)}
     <dl class="dl"><dt>Plan</dt><dd>${esc(c.plan)}</dd><dt>Trains</dt><dd>${esc(slotText(c))}</dd><dt>Valid till</dt><dd>${esc(nice(c.expiry))}</dd><dt>Amount</dt><dd>${esc(cur()+money(c.amount))}</dd>${c.paidOn?'<dt>Paid on</dt><dd>'+esc(nice(c.paidOn))+'</dd>':''}${c.reminded?'<dt>Last reminder</dt><dd>'+esc(nice(c.reminded))+'</dd>':''}${note?'<dt>Remember</dt><dd>'+esc(note)+'</dd>':''}</dl>
     <div class="sact">
       ${c.st!=='active'||!paid?'<div class="full">'+waBtn(c,k,k==='pay'?'Send payment reminder':'Send renewal reminder',false).replace('class="btn wa','class="btn wa block')+'</div>':''}
       ${paid?'':'<button class="btn ink" data-act="paid" data-id="'+i+'">Mark as paid</button>'}
       <button class="btn hot${paid?' full':''}" data-act="renew" data-id="${i}">Renew pack</button>
       ${wa(c,MSG.list(c),'Send count','')}<button class="btn sm" data-act="book" data-id="${i}">Add a session</button>
-      <button class="btn sm" data-act="edit" data-id="${i}">Edit</button>${wa(c,MSG.welcome(c),'Welcome msg','').replace('btn wa sm','btn sm')}
+      ${wa(c,MSG.welcome(c),'Welcome msg','').replace('btn wa sm','btn sm full')}
     </div>
     <h3 class="sub-h">Progress</h3>
     ${chart(p,'weight','Weight','kg')}${chart(p,'waist','Waist','in')}${p.length&&p.at(-1).note?'<p class="sub" style="margin:8px 0 0">'+esc(nice(p.at(-1).date)+': '+p.at(-1).note)+'</p>':''}${p.length?'':'<p class="empty">Add a weight or waist, and show '+esc(first(c.name))+' the change when it is time to renew.</p>'}
     <div class="sact"><button class="btn sm${p.length?'':' full'}" data-act="body" data-id="${i}">Add progress</button>${p.length?wa(c,MSG.progress(c),'Send progress','')+'<button class="btn sm full" data-act="bodies" data-id="'+i+'">All entries</button>':''}</div>
     <h3 class="sub-h">Sessions in this pack</h3>
     <div class="list">${paged('past',past,s=>'<button class="row slot is-'+s.status.toLowerCase()+'" data-slot="'+esc(keyOf(s))+'"><span class="who"><b>'+esc(weekday(s.date)+', '+short(s.date))+'</b><span>'+esc(clock(s.time))+'</span></span>'+NOW[s.status]+'</button>').replace('data-more="past"','data-morepast="'+i+'"')||'<p class="empty">None marked yet.'+(c.usedBefore?' '+sessionsText(c.usedBefore)+' were used before GymOS.':'')+'</p>'}</div>
-    <div class="sact"><button class="btn sm full" data-act="del" data-id="${i}" style="color:var(--red)">Delete client</button></div>`);
+    <div class="sact"><button class="btn sm full quiet" data-act="del" data-id="${i}" style="color:var(--red)">Delete client</button></div>`);
 }
 function bodyCard(id){
   const c=client(id);if(!c)return;
