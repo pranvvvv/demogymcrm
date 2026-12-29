@@ -93,6 +93,7 @@ const P={
         chart(s.months.map(m=>({...m,n:m.mrr,tick:MON[m.key.slice(5)-1]})),{line:true,every:PHONE.matches?3:1,name:'Monthly revenue over the last 12 months',value:p=>rs(p.n),label:p=>monthText(p.key),h:200})+'</div>')+
       box('Accounts',some(n,'account'),'<div class="split">'+GROUPS.filter(([k])=>s.count[k]).map(([k,t])=>{const pc=Math.round(s.count[k]/n*100);return'<button type="button" class="c-'+k+(pc<9?' thin':'')+'" style="flex:'+s.count[k]+'" data-group="'+k+'" data-tip="'+s.count[k]+' ('+pc+'%)" data-of="'+t+'" aria-label="'+t+', '+s.count[k]+', '+pc+'%">'+(pc<9?'':pc+'%')+'</button>'}).join('')+'</div>'+
         '<ul class="key">'+GROUPS.map(([k,t])=>'<li><button type="button" class="c-'+k+'" data-group="'+k+'"><i></i>'+t+' <b>'+num(s.count[k])+'</b></button></li>').join('')+'</ul>')+
+      (D.offer?box('Launch offer',!D.offer.active?'Off':D.offer.taken<D.offer.spots?'On':'Full','<p class="offer"><span><b>'+D.offer.taken+' of '+D.offer.spots+'</b> places taken. '+(!D.offer.active?'New accounts get the 7-day trial, and the home page does not show the offer.':D.offer.taken<D.offer.spots?'Each new account gets '+some(D.offer.months,'month')+' free, and the home page says so.':'The home page went back to the 7-day trial by itself.')+'</span><button class="btn" type="button" data-offer>'+(D.offer.active?'Turn off':'Turn on')+'</button></p>'):'')+
       '<div class="pair wide">'+
         box('Needs you',todo.length?some(todo.length,'account'):'',todo.length?'<div class="rows">'+todo.slice(0,6).map(({user:u,why})=>line(u.id,esc(called(u)),esc(WHY[why](u)))).join('')+'</div>'+(todo.length>6?'<p class="mute">And '+(todo.length-6)+' more in Users.</p>':''):'<p class="none">Nothing right now. Accounts show up here when a plan is about to end or someone stops using the app.</p>')+
         box('Money','',figs([['Yearly pace',rs(s.arr),'MRR times 12'],['Received this month',rs(s.collectedMonth)],['Received in total',rs(s.collected)],['Average per paying account',s.count.paid?rs(s.average)+' a month':'No data yet'],
@@ -122,12 +123,12 @@ const P={
     return page('System','Updated '+clock(Date.now()),
       '<div class="pair">'+box('Health','',figs([['App and database','Working'],['Errors in the last 24 hours',num(D.errorsDay)],['Accounts without Google access',num(noGoogle),noGoogle?'They must connect Google again':''],['Changes saved today',num(STAT.active.at(-1).saves)]]))+
       box('Services','',figs([['Razorpay payments',on(w.payments,'On','Not connected')],['Trial emails (Resend)',on(w.email,'On','Off','')],['Automatic WhatsApp test',on(w.whatsapp,'On','Off')],['Use an existing sheet',on(w.picker,'On','Off')]]))+'</div>'+
-      '<div class="pair">'+box('What you changed','Last 100','<div class="rows">'+(D.log.map(l=>'<div class="r"><span class="w"><b>'+(ACT[l.action]||esc(l.action))+'</b><span class="full">'+esc(called(user(l.user))+(l.detail?'. '+l.detail:''))+'</span></span><span class="e">'+dayText(dayOf(l.at))+'<br>'+clock(l.at)+'</span></div>').join('')||'<div class="r"><span class="w mute">Nothing yet.</span></div>')+'</div>')+
+      '<div class="pair">'+box('What you changed','Last 100','<div class="rows">'+(D.log.map(l=>'<div class="r"><span class="w"><b>'+(ACT[l.action]||esc(l.action))+'</b><span class="full">'+esc([l.action==='offer'?'':called(user(l.user)),l.detail].filter(Boolean).join('. '))+'</span></span><span class="e">'+dayText(dayOf(l.at))+'<br>'+clock(l.at)+'</span></div>').join('')||'<div class="r"><span class="w mute">Nothing yet.</span></div>')+'</div>')+
       box('Errors','Kept for 30 days','<div class="rows">'+(D.errors.map(l=>'<div class="r"><span class="w"><b>'+(PLACE[l.place]||esc(l.place))+'</b><span class="full">'+esc(l.message+(l.user?' ('+called(user(l.user))+')':''))+'</span></span><span class="e">'+dayText(dayOf(l.at))+'<br>'+clock(l.at)+'</span></div>').join('')||'<div class="r"><span class="w mute">No errors.</span></div>')+'</div>')+'</div>');
   },
 };
 const PLACE={action:'Opening or saving',setup:'Making a sheet',useSheet:'Using an existing sheet',morning:'Morning alert','sign-in':'Sign-in','trial email':'Trial email'};
-const ACT={free:'Gave free days',endFree:'Ended free days',pay:'Recorded a payment',undoPay:'Undid a payment',edit:'Edited details',note:'Changed the note',block:'Paused the account',unblock:'Opened the account again',remove:'Deleted an account'};
+const ACT={offer:'Launch offer',free:'Gave free days',endFree:'Ended free days',pay:'Recorded a payment',undoPay:'Undid a payment',edit:'Edited details',note:'Changed the note',block:'Paused the account',unblock:'Opened the account again',remove:'Deleted an account'};
 
 function matching(){
   const q=find.q.trim().toLowerCase(),digits=q.replace(/\D/g,''),t=v=>Date.parse(v)||0,far=u=>t(u.access.until)||Infinity;
@@ -229,6 +230,10 @@ const CARD={
   undoPay(u){const p=D.payments.find(x=>x.user===u.id&&x.status==='paid');ask('Undo this payment?','<p>'+rs(p.paise/100)+' from '+nice(p.at)+' stops counting, and the plan goes back to what it was before. This does not send any money back.</p>','Yes, undo it','undoPay',()=>({payment:p.id}),'Payment undone',true)},
   remove(u){const f=ask('Delete this account?','<p>This cannot be undone. Their sign-in, details and use are deleted. Their Google Sheet stays in their Drive, and past payments stay in your totals without a name. If they sign in again, they start a new free trial.</p><label class="f">Type '+esc(u.email)+' to confirm<input class="in" name="email" type="email" autocomplete="off" autocapitalize="none"></label>','Delete for good','remove',()=>{if(f.email.value.trim().toLowerCase()!==u.email.toLowerCase())throw new Error('That is not the same email address.');return{email:f.email.value}},'Account deleted',true)},
 };
+function offerCard(){
+  const on=!D.offer.active;
+  ask(on?'Turn the offer on?':'Turn the offer off?','<p>'+(on?'The next '+some(Math.max(0,D.offer.spots-D.offer.taken),'new account')+' will get '+some(D.offer.months,'month')+' free, and the home page will say so.':'It leaves the home page, and new accounts get the 7-day trial. Accounts that already have their free months keep them.')+'</p>',on?'Yes, turn it on':'Yes, turn it off','offer',()=>({on}),on?'Offer is on':'Offer is off',!on);
+}
 const TOAST=$('#toast'); // it moves into the open panel, which would otherwise cover it
 function toast(m){const t=TOAST,open=$('#panel').open?$('#panel'):document.body;open.append(t);t.textContent=m;t.offsetWidth;t.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove('on'),2600)}
 
@@ -237,6 +242,7 @@ document.addEventListener('click',e=>{
   const t=e.target,near=s=>t.closest(s);
   if(near('#again'))return load();
   if(near('[data-shut]')||t.matches('dialog')&&t.id&&outside(e,t))return shut(near('dialog'));
+  if(near('[data-offer]'))return offerCard();
   if(near('[data-do]'))return CARD[near('[data-do]').dataset.do](user(seen));
   if(near('[data-group]')){find={...find,q:'',kind:'',group:near('[data-group]').dataset.group};location.hash='users';return}
   if(near('#csv'))return download();

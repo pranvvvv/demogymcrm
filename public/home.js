@@ -3,3 +3,12 @@ if(why){const a=document.getElementById('alert');a.textContent=why;a.hidden=fals
 
 // "Start as a trainer" picks trainer on the set-up screen after sign-in. Any other sign-in button clears that.
 document.addEventListener('click',e=>{const a=e.target.closest('a[href^="/auth/google"]');if(!a)return;try{a.dataset.for?sessionStorage.setItem('gymos-for',a.dataset.for):sessionStorage.removeItem('gymos-for')}catch{}});
+
+// While the launch offer has places left, the page shows it in place of the 7-day trial.
+fetch('/api/offer').then(r=>r.json()).then(({data:o})=>{
+  if(!o)return;
+  const months=o.months+(o.months===1?' month':' months'),b=document.createElement('b'),box=document.getElementById('offer');
+  b.textContent='Free for '+months;
+  box.replaceChildren(b,'For the first '+o.spots+' accounts. '+(o.left===1?'1 place':o.left+' places')+' left.');box.hidden=false;
+  document.querySelectorAll('[data-offer]').forEach(e=>{e.textContent=e.dataset.offer.replace('{months}',months).replace('{spots}',o.spots)});
+}).catch(()=>{});

@@ -5,7 +5,7 @@ Merging to `main` makes Cloudflare replace the current live app, so finish steps
 Never put secrets in GitHub or in chat.
 
 ## 1. Supabase
-1. SQL Editor > New query > paste `supabase/migrations/0001_saas.sql` > Run. Do the same with `0002_kind_and_trial_mail.sql` and `0003_admin.sql`.
+1. SQL Editor > New query > paste `supabase/migrations/0001_saas.sql` > Run. Do the same with `0002_kind_and_trial_mail.sql`, `0003_admin.sql` and `0004_launch_offer.sql`.
 2. Project Settings > API Keys: copy a **secret** key (starts with `sb_secret_`).
 3. After step 2 below: Authentication > Sign In / Providers > Google > turn on, paste the Google client ID, save. The secret is not needed there.
 
@@ -65,7 +65,9 @@ Razorpay is not connected. Until it is, an account locks when its 7 days end. To
 
 ## 9. Admin dashboard
 `APP/admin`, or **Admin dashboard** in the app's side panel. Only `pranavdevlpr18@gmail.com` gets in; set `ADMIN_EMAIL` (Text) in Cloudflare to use another Google account.
-`APP/admin?demo` shows it with made-up accounts. Run migration `0003_admin.sql` **before** merging this version, or trial emails and visit counts fail.
+`APP/admin?demo` shows it with made-up accounts. The Launch offer box turns the free months for the first accounts on and off; the number of places and months are in the `launch_offer` table (migration `0004_launch_offer.sql`, run it before merging the version that shows it).
+
+Run migration `0003_admin.sql` **before** merging this version, or trial emails and visit counts fail.
 - **MRR** counts payments that cover today, spread over their months. Trials and free days add nothing.
 - A new name or number is saved in the owner's sheet the next time they open the app, because the sheet has the last word.
 - Gym members are never shown: GymOS does not have them.

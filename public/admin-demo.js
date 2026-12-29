@@ -41,9 +41,11 @@ function access(u){
   if(t('trial_ends_at')>n)return yes('trial','trial_ends_at');
   return{ok:false,status:u.paid_until?'plan_ended':u.free_until?'free_ended':'trial_ended',until:null,daysLeft:0};
 }
-const answer=()=>structuredClone({users:users.map(u=>({...u,access:access(u)})),payments,usage,log,errors,errorsDay:1,today:dayOf(Date.now()),prices,setup:{email:false,picker:true,whatsapp:false,payments:false}});
+const offer={active:true,spots:30,months:3,taken:12};
+const answer=()=>structuredClone({offer,users:users.map(u=>({...u,access:access(u)})),payments,usage,log,errors,errorsDay:1,today:dayOf(Date.now()),prices,setup:{email:false,picker:true,whatsapp:false,payments:false}});
 export function demo(b){
   if(!b)return answer();
+  if(b.action==='offer'){offer.active=b.on;log.unshift({at:new Date().toISOString(),action:'offer',user:null,detail:b.on?'Turned on':'Turned off'});return answer()}
   const u=users.find(x=>x.id===b.id),later=d=>new Date(Date.now()+d*DAY).toISOString();
   if(b.action==='free')u.free_until=later(b.days);
   if(b.action==='endFree')u.free_until=null;
