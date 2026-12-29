@@ -1,3 +1,4 @@
+import { COUNTRIES, countryOfSheet, localPhone, showPhone } from '../public/countries.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { beforeEach, test } from 'node:test';
@@ -421,4 +422,38 @@ test('the account knows a gym from a trainer, so each sees its own prices', asyn
   f.profiles.get('user-g1').kind = 'trainer'; // an account made before this was stored: the sheet puts it right
   await get('/api/me', cookie); await act(cookie, 'getData');
   assert.deepEqual(await price(), [670, 1999, 7999]);
+});
+
+test('phone numbers follow the country, and Indian ones work as before', () => {
+  for (const [typed, cc, want] of [
+    ['98765 43210', '91', '919876543210'], ['+91 98765 43210', '91', '919876543210'], ['09198765432', '91', '919198765432'], ['+9876543210', '91', '919876543210'],
+    ['447700900123', '91', '447700900123'], ['(415) 555-0123', '1', '14155550123'], ['1 415 555 0123', '1', '14155550123'], ['07700 900123', '44', '447700900123'],
+    ['+447700900123', '1', '447700900123'], ['0501234567', '971', '971501234567'], ['81234567', '65', '6581234567'], ['6581234567', '65', '6581234567'], ['81234567890', '62', '6281234567890'], ['6281234567890', '62', '6281234567890'],
+    ['9876543210', '999', '9999876543210'], ['123', '1', '123'],
+  ]) assert.equal(cleanPhone(typed, cc), want, typed + ' in +' + cc);
+  // Opening a saved number and saving it again never changes it, in any country.
+  for (const c of COUNTRIES) for (const n of new Set([c.min, c.max])) {
+    const full = c.cc + '8'.repeat(n);
+    assert.ok(full.length >= 10 && full.length <= 15, c.name);
+    assert.equal(cleanPhone(localPhone(full, c.cc), c.cc), full, c.name);
+    assert.equal(cleanPhone(full, c.cc), full, c.name);
+    assert.equal(countryOfSheet({ cc: c.cc, cur: c.cur }).id, c.id);
+  }
+  assert.equal(showPhone('919876543210', '91'), '+91 98765 43210');
+  assert.equal(showPhone('6581234567', '65'), '+65 812 34567');
+});
+
+test('an owner outside India gets a sheet with their own code, currency and prices', async () => {
+  await start();
+  for (const type of ['gym', 'trainer']) {
+    f.reset?.();
+    const { cookie } = await signIn({ sub: 'us-' + type, email: type + '@example.com', name: 'Sam' });
+    const out = await post('/api/setup', cookie, { gym: 'Iron Yard', whatsapp: '(415) 555-0123', country: 'US', type });
+    assert.equal(out.ok, true, out.error);
+    const d = (await act(cookie, 'getData')).data;
+    assert.deepEqual([d.settings.cc, d.settings.cur, d.settings.ownerPhone, d.plans[0].price], ['1', '$', '14155550123', type === 'gym' ? 50 : 420]);
+    const saved = await act(cookie, 'saveClient', { newId: 'M261226-100001', name: 'Ann', phone: '415 555 0199', plan: d.plans[0].name, payment: 'Paid', days: ['Mon'], time: '07:00' });
+    assert.equal(saved.ok, true, saved.error);
+    assert.equal(saved.data.clients[0].phone, '14155550199');
+  }
 });

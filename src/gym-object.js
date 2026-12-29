@@ -6,6 +6,7 @@
  */
 import { DurableObject } from 'cloudflare:workers';
 import { AppError, createSheet, refreshAccess } from './google.js';
+import { country } from '../public/countries.js';
 import { checkExistingSheet, cleanPhone, newSheetDoc, today } from './gym.js';
 import { log, logError } from './log.js';
 import { accessOf } from './plans.js';
@@ -130,17 +131,17 @@ export class Gym extends DurableObject {
   }
 
   /** Makes the owner's sheet. `replace` is only for a sheet that was deleted. */
-  async setup(account, { gym, whatsapp, type, replace }) {
+  async setup(account, { gym, whatsapp, type, country: id, replace }) {
     gym = String(gym || '').trim().slice(0, 80);
-    const phone = cleanPhone(whatsapp, '91');
+    const place = country(id), phone = cleanPhone(whatsapp, place.cc);
     if (!gym) throw new AppError(type === 'trainer' ? 'Please enter your name.' : 'Please enter your gym name.');
-    if (phone.length < 10 || phone.length > 15) throw new AppError('Please enter a 10-digit WhatsApp number.');
+    if (phone.length < 10 || phone.length > 15) throw new AppError(place.cc === '91' ? 'Please enter a 10-digit WhatsApp number.' : 'Please enter a valid WhatsApp number.');
     if (account.google.spreadsheet_id) {
       if (!replace) return null; // a second tap must not make a second sheet
       const gone = await this.sheet(account).then(() => false, (e) => { if (e.code === 'sheet_missing') return true; throw e; });
       if (!gone) return null;
     }
-    const made = await createSheet(await this.token(account), (type === 'trainer' ? newTrainerDoc : newSheetDoc)({ gym, owner: account.name, whatsapp: phone, email: account.email }));
+    const made = await createSheet(await this.token(account), (type === 'trainer' ? newTrainerDoc : newSheetDoc)({ gym, owner: account.name, whatsapp: phone, email: account.email, place }));
     await this.saveGoogle(account, { spreadsheet_id: made.spreadsheetId, report_hour: 7, last_report_date: today() });
     await updateProfile(this.env, account.id, { gym_name: gym, whatsapp: phone, kind: type });
     return null;
