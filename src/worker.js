@@ -15,6 +15,7 @@ import { AppError, authUrl, exchangeCode, hasSheetAccess } from './google.js';
 import { hourNow, today } from './gym.js';
 import { log, logError } from './log.js';
 import { PLANS, TRIAL_DAYS, TRIAL_WARN_DAYS, accessOf, plansFor } from './plans.js';
+import { openOffer } from './offer.js';
 import { canEmail, sendEmail, trialEmail } from './report.js';
 import { dueReports, ensureAccount, getAccount, logUse, markTrialMail, saveError, signInWithGoogle, trialsToMail, updateGoogle } from './supabase.js';
 
@@ -104,6 +105,7 @@ async function api(request, env, url, note, ctx) {
   const path = url.pathname;
   if (path === '/api/health' && request.method === 'GET') return json({ ok: ready(env) }, ready(env) ? 200 : 503);
   if (path === '/api/plans' && request.method === 'GET') return json({ ok: true, data: { plans: PLANS, trialDays: TRIAL_DAYS } });
+  if (path === '/api/offer' && request.method === 'GET') return json({ ok: true, data: await openOffer(env) });
 
   if (request.method !== 'GET') {
     // Only our own pages may change anything.

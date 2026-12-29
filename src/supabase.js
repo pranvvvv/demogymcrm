@@ -85,6 +85,8 @@ export async function endPayments(env, userId) {
   await sb(env, 'PATCH', '/rest/v1/payments?user_id=eq.' + q(userId) + '&period_end=gt.' + q(now), { body: { period_end: now }, prefer: 'return=minimal' });
   await sb(env, 'PATCH', '/rest/v1/admin_log?user_id=eq.' + q(userId), { body: { detail: '' }, prefer: 'return=minimal' });
 }
+export const readOffer = async (env) => (await sb(env, 'GET', '/rest/v1/launch_offer?select=active,spots,months,taken'))[0] || null;
+export const writeOffer = (env, patch) => sb(env, 'PATCH', '/rest/v1/launch_offer?id=is.true', { body: patch, prefer: 'return=minimal' });
 /** Takes the account rows with it. */
 export const deleteUser = (env, userId) => sb(env, 'DELETE', '/auth/v1/admin/users/' + q(userId));
 

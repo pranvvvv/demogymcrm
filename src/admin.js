@@ -4,17 +4,18 @@
  */
 import { AppError } from './google.js';
 import { RULES, today } from './gym.js';
+import { switchOffer } from './offer.js';
 import { canEmail, nice } from './report.js';
 import { PLANS, accessOf, plansFor } from './plans.js';
-import { addPayment, adminData, adminLog, deleteUser, endPayments, getAccount, undoPayment, updateProfile, updateSub } from './supabase.js';
+import { addPayment, adminData, adminLog, deleteUser, endPayments, getAccount, readOffer, undoPayment, updateProfile, updateSub } from './supabase.js';
 
 /** The address comes from Google at sign-in and cannot be typed or changed in the app. */
 export const isAdmin = (env, account) => !!account && String(account.email).toLowerCase() === (env.ADMIN_EMAIL || 'pranavdevlpr18@gmail.com').toLowerCase();
 
 export async function dashboard(env) {
-  const d = await adminData(env, today());
+  const [d, offer] = await Promise.all([adminData(env, today()), readOffer(env)]);
   return {
-    ...d, users: d.users.map((u) => ({ ...u, access: accessOf(u), admin: isAdmin(env, u) })),
+    ...d, offer, users: d.users.map((u) => ({ ...u, access: accessOf(u), admin: isAdmin(env, u) })),
     today: today(), prices: PLANS,
     setup: { email: canEmail(env), picker: !!(env.GOOGLE_API_KEY && env.GOOGLE_APP_ID), whatsapp: !!(env.WHATSAPP_TOKEN && env.WHATSAPP_PHONE_ID), payments: false },
   };
@@ -86,6 +87,11 @@ const DO = {
 
 /** `gymOf` gives the owner's own queue, which must look at the account again after a change. */
 export async function change(env, admin, body, gymOf) {
+  if (body.action === 'offer') { // not about one account
+    await switchOffer(env, body.on === true);
+    await adminLog(env, { admin: admin.email, action: 'offer', detail: body.on === true ? 'Turned on' : 'Turned off' });
+    return dashboard(env);
+  }
   const job = Object.hasOwn(DO, String(body.action)) && DO[body.action];
   if (!job) throw new AppError('Unknown action');
   const user = /^[\w-]{3,64}$/.test(String(body.id)) ? await getAccount(env, body.id) : null;

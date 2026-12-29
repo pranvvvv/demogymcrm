@@ -7,7 +7,7 @@ const colIndex = (c) => c.charCodeAt(0) - 65;
 export function fakeServices() {
   const f = {
     profiles: new Map(), google_connections: new Map(), subscriptions: new Map(), users: new Map(),
-    sheets: new Map(), emails: [], pushes: [], whatsapp: [], calls: [], rpc: [], adminLog: [], authRequests: new Map(),
+    sheets: new Map(), emails: [], pushes: [], whatsapp: [], calls: [], rpc: [], adminLog: [], offer: { active: true, spots: 30, months: 3, taken: 28 }, authRequests: new Map(),
     nextUser: { sub: 'g1', email: 'owner@example.com', name: 'Asha Rao' },
     scope: 'openid email profile https://www.googleapis.com/auth/drive.file',
     grantRefresh: true, revoked: new Set(), emailDown: false, maxParallelWrites: 0,
@@ -33,6 +33,10 @@ export function fakeServices() {
       return table === 'add_payment' ? json('2027-01-26T00:00:00+00:00') : new Response(null, { status: 204 });
     }
     if (table === 'admin_log') { if (req.method === 'POST') f.adminLog.push(await req.json()); return new Response(null, { status: 201 }); }
+    if (table === 'launch_offer') {
+      if (req.method === 'PATCH') { Object.assign(f.offer, await req.json()); return new Response(null, { status: 204 }); }
+      return f.offer ? json([f.offer]) : json({ message: 'no table' }, 404);
+    }
     if (table === 'payments') return new Response(null, { status: 204 });
     const pk = table === 'profiles' ? 'id' : 'user_id';
     if (req.method === 'POST') {

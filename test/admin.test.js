@@ -143,6 +143,58 @@ test('monthly revenue counts only money that covers the day', () => {
   assert.equal(csv([['=1+1', 'a,"b"'], ['-5', null]]), "'=1+1,\"a,\"\"b\"\"\"\r\n'-5,");
 });
 
+test('the home page shows the launch offer only while places are left, and only the admin can switch it', async () => {
+  const offer = async () => (await (await get('/api/offer')).json()).data;
+  assert.deepEqual(await offer(), { left: 2, spots: 30, months: 3 });
+  const owner = await gym(), boss = await admin();
+  assert.equal((await post('/api/admin/do', owner, { action: 'offer', on: false })).status, 404);
+  assert.equal(f.offer.active, true);
+  assert.equal((await post('/api/admin/do', boss, { action: 'offer', on: false })).data.offer.active, false);
+  assert.equal(await offer(), null);
+  await post('/api/admin/do', boss, { action: 'offer', on: true });
+  assert.equal((await offer()).left, 2);
+  assert.deepEqual(f.adminLog.map((l) => l.detail), ['Turned off', 'Turned on']);
+  for (const o of [{ ...f.offer, taken: 30 }, null]) { // full, or the table cannot be read
+    await start(); f.offer = o;
+    assert.equal(await offer(), null);
+  }
+});
+
+test('the database gives the launch offer to the first new accounts, once each', async () => {
+  const db = new PGlite();
+  await db.exec(`create role anon; create role authenticated; create role service_role bypassrls; create schema auth;
+    create table auth.users (id uuid primary key, last_sign_in_at timestamptz);`);
+  const files = readdirSync('supabase/migrations').sort(), run = (file) => db.exec(readFileSync('supabase/migrations/' + file, 'utf8'));
+  const join = async (n) => {
+    const id = '00000000-0000-0000-0000-' + String(n).padStart(12, '0');
+    await db.query('insert into auth.users values ($1, now()) on conflict do nothing', [id]);
+    await db.query("insert into profiles (id, email) values ($1, 'a@example.com') on conflict do nothing", [id]);
+    await db.query('insert into subscriptions (user_id) values ($1) on conflict do nothing', [id]); // the same as every sign-in
+    return (await db.query("select free_until, free_until = now() + interval '3 months' as right_length from subscriptions where user_id = $1", [id])).rows[0];
+  };
+  const taken = async () => (await db.query('select taken from launch_offer')).rows[0].taken;
+  for (const file of files.filter((x) => x < '0004')) await run(file);
+  await join(900);
+  await run('0004_launch_offer.sql');
+  await run('0004_launch_offer.sql'); // running it twice is safe
+  await db.exec('grant usage on schema public to service_role; grant select, insert on auth.users to service_role; grant usage on schema auth to service_role; set role service_role'); // as the app does
+  assert.equal((await join(900)).free_until, null); // an older account stays as it was
+  await db.exec('begin');
+  assert.equal((await join(1)).right_length, true);
+  await db.exec('commit');
+  await join(1);
+  assert.equal(await taken(), 1); // signing in again takes no second place
+  await db.query('update launch_offer set active = false');
+  assert.equal((await join(2)).free_until, null);
+  await db.query('update launch_offer set active = true');
+  for (let n = 3; n <= 31; n++) assert.ok((await join(n)).free_until, String(n));
+  assert.equal((await join(32)).free_until, null); // number 31 of the offer
+  assert.equal(await taken(), 30);
+  await db.exec('reset role; set role anon');
+  await assert.rejects(db.query('select * from launch_offer'), /permission denied/);
+  await db.close();
+});
+
 test('the database functions: payments, use, totals and who may call them', async () => {
   const db = new PGlite(), one = async (sql, args) => Object.values((await db.query(sql, args)).rows[0])[0];
   await db.exec(`create role anon; create role authenticated; create role service_role; create schema auth;

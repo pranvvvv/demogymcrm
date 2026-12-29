@@ -25,8 +25,9 @@
       <h1>Know whose gym plan ends this week</h1>
       <p>Add members on your phone, see who has not paid, and send a WhatsApp reminder that is already typed. Every member is saved in your own Google Sheet.</p>
       <p class="alert" id="alert" role="alert" hidden></p>
+      <p class="offer" id="offer" hidden></p>
       <div class="cta"><a class="btn google" href="/auth/google"><svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.7 1.2 9.2 3.6l6.9-6.9C35.9 2.4 30.5 0 24 0 14.6 0 6.5 5.4 2.6 13.2l8 6.2C12.4 13.7 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M47 24.6c0-1.6-.2-3.1-.4-4.6H24v9h12.9c-.6 3-2.2 5.5-4.8 7.2l7.7 6C44.4 38 47 32 47 24.6z"/><path fill="#FBBC05" d="M10.5 28.6a14.500 14.500 0 0 1 0-9.200l-8-6.200a24 24 0 0 0 0 21.600z"/><path fill="#34A853" d="M24 48c6.500 0 11.900-2.100 15.900-5.800l-7.700-6c-2.200 1.500-4.900 2.300-8.200 2.300-6.300 0-11.600-4.200-13.500-9.900l-8 6.200C6.500 42.600 14.600 48 24 48z"/></svg>Continue with Google</a><a class="btn" href="/app?demo">Try the demo</a></div>
-      <p class="small">Free for 7 days. No payment details needed. Personal trainer? <a href="#trainers">See the trainer version</a></p>
+      <p class="small"><span data-offer="Free for {months}.">Free for 7 days.</span> No payment details needed. Personal trainer? <a href="#trainers">See the trainer version</a></p>
     </div>
     <div class="shot"><img src="/app-home.jpg" width="780" height="1640" alt="The app's home screen, showing active members, plans ending soon and WhatsApp reminder buttons"></div>
   </div>
@@ -54,7 +55,7 @@
         <h2>Train clients yourself? There is a version for you</h2>
         <p class="lead">Your day, every client's session count and your WhatsApp messages, in one app. Tap Done after a session and the count is kept for you.</p>
         <div class="cta"><a class="btn google" href="/auth/google" data-for="trainer"><svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.7 1.2 9.2 3.6l6.9-6.9C35.9 2.4 30.5 0 24 0 14.6 0 6.5 5.4 2.6 13.2l8 6.2C12.4 13.7 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M47 24.6c0-1.6-.2-3.1-.4-4.6H24v9h12.9c-.6 3-2.2 5.5-4.8 7.2l7.7 6C44.4 38 47 32 47 24.6z"/><path fill="#FBBC05" d="M10.5 28.6a14.500 14.500 0 0 1 0-9.200l-8-6.200a24 24 0 0 0 0 21.600z"/><path fill="#34A853" d="M24 48c6.500 0 11.900-2.100 15.900-5.800l-7.700-6c-2.200 1.500-4.900 2.300-8.200 2.300-6.300 0-11.600-4.200-13.500-9.900l-8 6.200C6.500 42.600 14.600 48 24 48z"/></svg><span>Start as a trainer</span></a><a class="btn" href="/app?demo&amp;trainer">Try the trainer demo</a></div>
-        <p class="small">Sign in with Google. Free for 7 days, then from ₹370 a month.</p>
+        <p class="small">Sign in with Google. <span data-offer="Free for {months}">Free for 7 days</span>, then from ₹370 a month.</p>
       </div>
       <div class="shot"><img src="/trainer-home.jpg" width="780" height="1640" loading="lazy" alt="The trainer's home screen, showing five sessions today with a Done button for each client"></div>
     </div>
@@ -78,7 +79,7 @@
   </section>
 
   <section class="block" id="pricing"><h2>Pricing</h2>
-    <p class="lead">Free for 7 days, with everything included.</p>
+    <p class="lead" data-offer="The first {spots} accounts get {months} free, with everything included. Accounts after that get 7 days.">Free for 7 days, with everything included.</p>
     <div class="pay">
       <div><h3>For gyms</h3><div class="prices">
         <div><p><b>Monthly</b><span>₹670 a month</span></p><strong>₹670</strong></div>

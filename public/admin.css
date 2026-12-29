@@ -105,3 +105,5 @@ form{display:grid;gap:14px;margin-top:10px}label.f{display:grid;gap:6px;font-wei
 #toast{position:fixed;z-index:10;left:50%;bottom:calc(96px + env(safe-area-inset-bottom));transform:translate(-50%,30px);opacity:0;pointer-events:none;background:light-dark(#111114,#f3f3f5);color:var(--bg);padding:11px 18px;border-radius:999px;font-weight:600;transition:.25s;max-width:calc(100% - 32px)}#toast.on{opacity:1;transform:translate(-50%,0)}
 .demo{background:var(--card);border-radius:13px;padding:11px 14px;margin:0 0 18px;color:var(--mute);font-size:14px}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+.offer{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 24px;margin:0}.offer span{flex:1 1 260px}
