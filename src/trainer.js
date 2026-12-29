@@ -7,8 +7,9 @@
  * The sheet says whether it belongs to a gym or a trainer: "Business type" in its Settings tab.
  */
 import { cleanDays, counts, plusDays, schedule, standing, STATUSES, wantsReminder } from '../public/trainer-rules.js';
+import { country } from '../public/countries.js';
 import { AppError, batchUpdate, deleteRow, sheetInfo } from './google.js';
-import { BOLD, CLIENT_FORMATS, DATE, GymSheet, HEAD, HEADERS, RULES, TEXT, clientsTab, cells, cleanPlans, fromCell, nowSerial, parts,
+import { BOLD, CLIENT_FORMATS, DATE, GymSheet, HEAD, HEADERS, RULES, TEXT, clientsTab, cells, cleanPlans, fromCell, localPrices, nowSerial, parts,
   readClient, rowOf, str, tabDoc, toSerial, today, whole } from './gym.js';
 
 export const TRAINER_HEADERS = [...HEADERS, 'Sessions', 'Used Before', 'Pack No', 'Days', 'Time', 'Days From'];
@@ -19,16 +20,16 @@ const PLAN_HEAD = ['Plan name', 'Months', 'Price', 'Sessions'];
 const DEFAULT_PLANS = [['12 sessions', 1, 8400, 12], ['16 sessions', 1, 10400, 16], ['36 sessions', 3, 23400, 36], ['Monthly', 1, 8000, 0]];
 const KEEP_DAYS = 60, KEEP_PROGRESS = 60;
 
-export function newTrainerDoc({ gym, owner, whatsapp, email }) {
+export function newTrainerDoc({ gym, owner, whatsapp, email, place = country() }) {
   const settings = [['Business name', gym], ['Business type', 'Trainer'], ['Owner name', owner || gym], ['Owner WhatsApp (with country code)', whatsapp],
-    ['Owner email (daily report)', email], ['Country code', '91'], ['Currency symbol', '₹'], ['Remind days before expiry', '3'],
+    ['Owner email (daily report)', email], ['Country code', place.cc], ['Currency symbol', place.cur], ['Remind days before expiry', '3'],
     ['Remind when sessions left', '2'], ['Cancel notice (hours)', '12'], ['Daily report hour (0-23)', '6']];
   return {
     properties: { title: gym + ' · GymOS', timeZone: 'Asia/Kolkata', locale: 'en_GB' },
     sheets: [
       clientsTab(TRAINER_HEADERS, { ...CLIENT_FORMATS, 16: TEXT, 17: TEXT, 18: DATE }),
       tabDoc(2, 'Settings', 2, [rowOf(['Setting', 'Value'], BOLD), ...settings.map((r) => rowOf(r))], [280, 260]),
-      tabDoc(3, 'Plans', 4, [rowOf(PLAN_HEAD, BOLD), ...DEFAULT_PLANS.map((r) => rowOf(r))], [160, 90, 90, 90]),
+      tabDoc(3, 'Plans', 4, [rowOf(PLAN_HEAD, BOLD), ...localPrices(DEFAULT_PLANS, place).map((r) => rowOf(r))], [160, 90, 90, 90]),
       tabDoc(4, LOG, LOG_HEAD.length, [rowOf(LOG_HEAD, HEAD)], [130, 130, 180]),
       tabDoc(5, BODY, BODY_HEAD.length, [rowOf(BODY_HEAD, HEAD)], [130, 130, 180]),
     ],

@@ -1,4 +1,5 @@
 import{trainerApp,trainerDemo}from'/trainer.js';
+import{COUNTRIES,country,countryOfSheet,fullPhone,localPhone,showPhone}from'/countries.js';
 const WA_ICON='<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 0 0-8.66 15l-1.3 4.76 4.88-1.28A10 10 0 1 0 12 2zm0 1.8a8.2 8.2 0 1 1-4.2 15.25l-.3-.18-2.9.76.78-2.83-.2-.31A8.2 8.2 0 0 1 12 3.8zm-3.2 4.3c-.2 0-.5.07-.77.36-.26.29-1 .98-1 2.4s1.03 2.78 1.17 2.97c.14.2 2 3.07 4.87 4.3 2.4 1.03 2.88.82 3.4.77.52-.05 1.68-.69 1.92-1.35.24-.66.24-1.23.17-1.35-.07-.12-.26-.19-.55-.33-.29-.15-1.68-.83-1.94-.92-.26-.1-.45-.15-.64.14-.19.29-.74.92-.9 1.11-.17.2-.34.22-.62.07-.29-.14-1.2-.44-2.3-1.42-.85-.76-1.42-1.7-1.59-1.98-.17-.29-.02-.44.12-.59.13-.13.29-.34.43-.5.15-.17.2-.29.29-.48.1-.2.05-.36-.02-.5-.07-.15-.63-1.55-.88-2.12-.22-.53-.45-.46-.62-.47h-.53z"/></svg>';
 const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 const DAY=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
@@ -10,10 +11,10 @@ const ymd=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
 const pd=s=>{const m=String(s||'').match(/^(\d{4})-(\d{2})-(\d{2})$/);return m?new Date(+m[1],m[2]-1,+m[3]):null};
 const nice=s=>{const d=pd(s);return d?d.getDate()+' '+MON[d.getMonth()]+' '+d.getFullYear():''};
 const short=s=>{const d=pd(s);return d?d.getDate()+' '+MON[d.getMonth()]:''};
-const money=n=>Number(n||0).toLocaleString('en-IN');
+const money=n=>Number(n||0).toLocaleString((S.settings.cc||'91')==='91'?'en-IN':'en-GB');
 const first=n=>String(n).trim().split(/\s+/)[0];
 const initials=n=>String(n).trim().split(/\s+/).slice(0,2).map(w=>w[0]||'').join('').toUpperCase();
-const fmtPhone=p=>{p=String(p);return p.length>10?'+'+p.slice(0,p.length-10)+' '+p.slice(-10,-5)+' '+p.slice(-5):p};
+const fmtPhone=p=>showPhone(p,S.settings.cc);
 function addMonths(s,n){const d=pd(s);const r=new Date(d.getFullYear(),d.getMonth()+Number(n||1),d.getDate());if(r.getDate()!==d.getDate()){r.setDate(0);return ymd(r)}r.setDate(r.getDate()-1);return ymd(r)}
 function addDays(s,n){const d=pd(s);d.setDate(d.getDate()+n);return ymd(d)}
 
@@ -50,7 +51,7 @@ const Demo={
   saveClient(f){
     const d=this.load();const name=String(f.name||'').trim();let ph=String(f.phone||'').replace(/\D/g,'').replace(/^0+/,'');
     if(!name)throw new Error('Please enter the client name.');
-    if(ph.length===10)ph=d.settings.cc+ph;if(ph.length<10)throw new Error('Please enter a valid phone number.');
+    ph=fullPhone(f.phone,d.settings.cc);if(ph.length<10)throw new Error('Please enter a valid phone number.');
     let p=this.plan(f.plan);const was=f.id&&this.find(f.id);if(was&&was.months&&was.plan===f.plan)p={...p,name:was.plan,months:was.months};
     const start=f.start||ymd(new Date());const amount=f.amount===''||f.amount==null?p.price:Number(f.amount)||0;const paid=f.payment==='Paid';
     if(f.id){const c=this.find(f.id);Object.assign(c,{name,phone:ph,plan:p.name,months:p.months,amount,start,expiry:addMonths(start,p.months),payment:paid?'Paid':'Pending',paidOn:paid?(c.paidOn||ymd(new Date())):'',notes:f.notes||''})}
@@ -245,12 +246,12 @@ function addCard(){
   form=form||{plan:c?c.plan:(S.plans[0]||{}).name,start:c?c.start:tdy(),payment:c?c.payment:'Paid'};
   const d=form.draft; // what was typed before the card was closed, or before a save that failed
   const plans=plansFor(c),plan=plans.find(p=>p.name===form.plan)||plans[0]||{months:1,price:0};
-  const ph=d?d.phone:c?String(c.phone).slice(-10):'',note=d?d.notes:c?c.notes:'';
+  const ph=d?d.phone:c?localPhone(c.phone,S.settings.cc||'91'):'',note=d?d.notes:c?c.notes:'';
   openSheet(`<form id="f" class="mini" novalidate>
     <div class="mini-top"><h2>${(c?'Edit ':'New ')+one()}</h2><button class="x" type="button" data-act="close" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
     <div class="group">
       <label class="cell" for="f-name"><span>Name</span><input id="f-name" name="name" required autocomplete="off" autocapitalize="words" enterkeyhint="next" placeholder="Rahul Verma" value="${esc(d?d.name:c?c.name:'')}"></label>
-      <label class="cell" for="f-phone"><span>WhatsApp</span><i>+${esc(S.settings.cc||'91')}</i><input id="f-phone" name="phone" type="tel" inputmode="numeric" maxlength="14" required placeholder="10-digit mobile" value="${esc(ph)}"></label>
+      <label class="cell" for="f-phone"><span>WhatsApp</span><i>+${esc(S.settings.cc||'91')}</i><input id="f-phone" name="phone" type="tel" inputmode="numeric" maxlength="20" required placeholder="${inIndia()?'10-digit mobile':'Mobile number'}" value="${esc(ph)}"></label>
     </div>
     <div class="mini-plans" role="group" aria-label="Plan" style="--c:${Math.min(4,plans.length||1)}">${plans.map(p=>'<button type="button" data-plan="'+esc(p.name)+'" aria-pressed="'+(p.name===form.plan)+'"><b>'+esc(p.name)+'</b><span>'+cur()+money(p.price)+'</span></button>').join('')}</div>
     ${isT()?T.form.fields(c,form):''}
@@ -551,9 +552,9 @@ function bindForm(){
   $('#addnote').onclick=()=>{$('#notebox').hidden=false;$('#addnote').hidden=true;$('#f-notes').focus()};
   f.onsubmit=e=>{e.preventDefault();const err=$('#ferr');err.hidden=true;
     const data={id:editId,name:$('#f-name').value.trim(),phone:$('#f-phone').value,plan:form.plan,start:$('#f-start').value,amount:$('#f-amount').value,payment:form.payment,notes:$('#f-notes').value,...(isT()?T.form.values(form):{})};
-    if(!data.name||String(data.phone).replace(/\D/g,'').length<10||!data.start){const b=$('#save');b.classList.remove('nope');void b.offsetWidth;b.classList.add('nope')}
+    if(!data.name||phoneOf(data.phone).length<10||!data.start){const b=$('#save');b.classList.remove('nope');void b.offsetWidth;b.classList.add('nope')}
     if(!data.name){err.textContent='Please enter the client name.';err.hidden=false;$('#f-name').focus();return}
-    if(String(data.phone).replace(/\D/g,'').length<10){err.textContent='Please enter a 10-digit WhatsApp number.';err.hidden=false;$('#f-phone').focus();return}
+    if(phoneOf(data.phone).length<10){err.textContent=inIndia()?'Please enter a 10-digit WhatsApp number.':'Please enter a valid WhatsApp number.';err.hidden=false;$('#f-phone').focus();return}
     if(!data.start){err.textContent='Please pick a starting date.';err.hidden=false;return}
     const odd=isT()&&T.form.problem(form);if(odd){err.textContent=odd;err.hidden=false;return}
     const wasEdit=!!editId;
@@ -751,8 +752,9 @@ const FIELD={
   cancelHours:{label:'Cancel notice',type:'number',attr:'min="0" max="72" inputmode="numeric"',show:v=>Number(v)?v+(Number(v)===1?' hour':' hours'):'No rule',effect:v=>Number(v)?'Your WhatsApp messages will ask clients to tell you '+v+' hours before. You still decide each time if a missed session counts.':'Your WhatsApp messages will not mention a rule.'},
   reportHour:{label:'Morning alert time',show:v=>hourText(Number(v)),effect:v=>'The morning alert will come at about '+hourText(Number(v))+', India time.'},
 };
-/* A 10-digit number gets the gym's country code, as on the server. */
-const phoneOf=v=>{const d=String(v).replace(/\D/g,'').replace(/^0+/,'');return d.length===10?(S.settings.cc||'91')+d:d};
+/* A number without its country code gets the gym's, as on the server. */
+const phoneOf=v=>fullPhone(v,S.settings.cc||'91');
+const inIndia=()=>(S.settings.cc||'91')==='91';
 const showField=(k,v)=>FIELD[k].show?FIELD[k].show(v):String(v??'');
 const setting=k=>k==='remindDays'?rd():k==='lowSessions'?S.settings.lowSessions??2:k==='cancelHours'?S.settings.cancelHours??12:k==='owner'?ownerName():S.settings[k]??'';
 const fieldLine=k=>setLine('data-field="'+k+'"',FIELD[k].label,showField(k,setting(k))||'Add');
@@ -877,7 +879,7 @@ const GATE={
     <form id="setup" novalidate>
       <div class="kinds" role="group" aria-label="What do you do?"><button class="plan" type="button" data-kind="gym" aria-pressed="true"><b>I run a gym</b><span>Members, plans and renewals</span></button><button class="plan" type="button" data-kind="trainer" aria-pressed="false"><b>I'm a trainer</b><span>Clients, sessions and schedule</span></button></div>
       <label for="s-gym"><span id="s-name">Gym name</span><input class="in" id="s-gym" autocomplete="organization" maxlength="80" placeholder="e.g. Iron Pulse Fitness" value="${esc(ME.gym)}"></label>
-      <label for="s-wa">Your WhatsApp number<span class="ph"><input class="in cc" value="+91" readonly tabindex="-1" aria-label="Country code"><input class="in" id="s-wa" type="tel" inputmode="numeric" autocomplete="tel-national" maxlength="14" placeholder="10-digit mobile" value="${esc(String(ME.whatsapp||'').slice(-10))}"></span></label>
+      <label for="s-wa">Your WhatsApp number<span class="ph"><select class="in cc" id="s-cc" aria-label="Country">${COUNTRIES.map(c=>'<option value="'+c.id+'">'+'+'+c.cc+' '+esc(c.name)+'</option>').join('')}</select><input class="in" id="s-wa" type="tel" inputmode="numeric" autocomplete="tel-national" maxlength="20" placeholder="Mobile number"></span></label>
       <p class="err" id="gerr" role="alert" hidden></p>
       <button class="btn hot block" id="s-go" type="submit" style="min-height:54px;font-size:17px">Create my sheet</button>
     </form>${ME.picker?'<p class="or">Already have a GymOS sheet?</p><button class="btn block" data-go="pick">Use my existing sheet</button>':''}`,
@@ -905,9 +907,16 @@ function gate(name,msg){
       document.querySelectorAll('[data-kind]').forEach(o=>o.setAttribute('aria-pressed',o===b));
       const t=b.dataset.kind==='trainer';$('#s-name').textContent=t?'Your name or business name':'Gym name';$('#s-gym').placeholder=t?'e.g. Arjun Rao Fitness':'e.g. Iron Pulse Fitness';
     });
+    $('#s-cc').value=homeCountry();$('#s-wa').value=localPhone(ME.whatsapp,country($('#s-cc').value).cc);
     let from='';try{from=sessionStorage.getItem('gymos-for')}catch{} // came from "Start as a trainer" on the home page
     if(from==='trainer')$('[data-kind=trainer]').click();
   }
+}
+/* A sheet that was lost says it best. After that, the phone's clock, then its language: many phones in India are set to US English. */
+function homeCountry(){
+  const was=S.settings.cc&&countryOfSheet(S.settings);if(was)return was.id;
+  const zone=Intl.DateTimeFormat().resolvedOptions().timeZone||'';
+  return /Kolkata|Calcutta/.test(zone)?'IN':country(((navigator.language||'').match(/-([A-Z]{2})\b/)||[])[1]).id;
 }
 function gateError(m){const e=$('#gerr');if(e){e.textContent=m;e.hidden=false}else toast(m)}
 function createMySheet(replace){
@@ -915,11 +924,11 @@ function createMySheet(replace){
   // A deleted sheet took the answer to "gym or trainer" with it. If this phone does not remember it either, ask again.
   if(!form&&!S.settings.type){replacing=true;gate('setup');return}
   const b=$('#s-go')||document.querySelector('[data-go=replace]'),type=form?document.querySelector('[data-kind][aria-pressed=true]').dataset.kind:S.settings.type;
-  const gym=form?$('#s-gym').value.trim():ME.gym,whatsapp=form?$('#s-wa').value:ME.whatsapp;
+  const gym=form?$('#s-gym').value.trim():ME.gym,whatsapp=form?$('#s-wa').value:ME.whatsapp,place=form?$('#s-cc').value:homeCountry();
   if(!gym){gateError(type==='trainer'?'Please enter your name.':'Please enter your gym name.');$('#s-gym').focus();return}
-  if(String(whatsapp).replace(/\D/g,'').length<10){gateError('Please enter a 10-digit WhatsApp number.');$('#s-wa')?.focus();return}
+  if(fullPhone(whatsapp,country(place).cc).length<10){gateError(place==='IN'?'Please enter a 10-digit WhatsApp number.':'Please enter a valid WhatsApp number.');$('#s-wa')?.focus();return}
   const label=b.textContent;b.disabled=true;b.textContent='Making your sheet…';
-  api('/api/setup',{gym,whatsapp,type,replace}).then(start).catch(e=>{
+  api('/api/setup',{gym,whatsapp,type,country:place,replace}).then(start).catch(e=>{
     if(GATES.includes(e.code)){gate(e.code);return}
     gateError(e.message);b.disabled=false;b.textContent=label});
 }
@@ -971,7 +980,7 @@ function start(){
 if(MODE==='api'&&'serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}));
 /* An app on the home screen can stay open for days. When it comes back to the front, take a new version if there is one and nothing is being typed or saved. */
 if(MODE==='api'){
-  const stamp=()=>Promise.all(['/app.js','/trainer.js','/trainer-rules.js'].map(f=>fetch(f,{method:'HEAD',cache:'no-store'}).then(r=>r.ok?r.headers.get('etag'):null))).then(t=>t.every(Boolean)?t.join():null).catch(()=>null);
+  const stamp=()=>Promise.all(['/app.js','/trainer.js','/trainer-rules.js','/countries.js'].map(f=>fetch(f,{method:'HEAD',cache:'no-store'}).then(r=>r.ok?r.headers.get('etag'):null))).then(t=>t.every(Boolean)?t.join():null).catch(()=>null);
   const mine=stamp();
   document.addEventListener('visibilitychange',async()=>{
     if(document.hidden)return;

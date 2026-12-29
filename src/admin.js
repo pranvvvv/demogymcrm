@@ -20,6 +20,7 @@ export async function dashboard(env) {
   };
 }
 
+const digits = (v) => String(v ?? '').replace(/\D/g, '');
 const day = (t) => nice(today(new Date(t).getTime()));
 const VIA = ['UPI', 'Cash', 'Bank transfer', 'Other'];
 const whole = (v, min, max, message) => {
@@ -57,7 +58,7 @@ const DO = {
   /** The sheet decides what an owner is called, so a new name waits until they open the app and is then saved in both places. */
   async edit(env, user, { gym, owner, ownerPhone }) {
     const now = { gym: user.gym, owner: user.name, ownerPhone: user.whatsapp, ...user.pending };
-    const next = { gym: RULES.gym(gym), owner: RULES.owner(owner), ownerPhone: RULES.ownerPhone(ownerPhone, { cc: '91' }) };
+    const next = { gym: RULES.gym(gym), owner: RULES.owner(owner), ownerPhone: digits(ownerPhone) === now.ownerPhone ? now.ownerPhone : RULES.ownerPhone(ownerPhone, { cc: '91' }) };
     const changed = Object.keys(next).filter((k) => next[k] !== now[k]);
     if (!changed.length) throw new AppError('Nothing has changed yet.');
     if (user.google.spreadsheet_id) await updateProfile(env, user.id, { pending_edit: { ...user.pending, ...Object.fromEntries(changed.map((k) => [k, next[k]])) } });

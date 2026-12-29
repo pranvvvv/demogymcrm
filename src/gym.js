@@ -2,6 +2,7 @@
  * The gym app's data actions, moved from Code.gs so they work on any owner's Google Sheet.
  * Same tabs, same columns, same rules. Dates are 'YYYY-MM-DD' in the app and real dates in the sheet.
  */
+import { country, fullPhone } from '../public/countries.js';
 import { AppError, appendRow, batchUpdate, deleteRow, readRanges, sheetInfo, writeRange } from './google.js';
 
 export const HEADERS = ['ID', 'Name', 'Phone', 'Plan', 'Months', 'Amount', 'Start Date', 'Valid Till',
@@ -49,11 +50,7 @@ export function addMonths(s, n) {
   else r.setUTCDate(r.getUTCDate() - 1);
   return ymd(r);
 }
-export function cleanPhone(p, cc) {
-  let d = String(p || '').replace(/\D/g, '').replace(/^0+/, '');
-  if (d.length === 10 && cc) d = String(cc) + d;
-  return d;
-}
+export const cleanPhone = fullPhone;
 
 /* ---------------- new sheet ---------------- */
 const cell = (v, extra) => ({ userEnteredValue: typeof v === 'number' ? { numberValue: v } : { stringValue: String(v) }, ...extra });
@@ -79,17 +76,20 @@ export function clientsTab(headers, formats) {
 }
 export const CLIENT_FORMATS = { 2: TEXT, 6: DATE, 7: DATE, 9: DATE, 11: DATE, 12: DATE };
 
+/** Starting prices that make sense in the owner's own currency. */
+export const localPrices = (plans, place) => plans.map(([name, months, price, ...more]) => [name, months, Math.round(price / place.cut), ...more]);
+
 /** A ready-made spreadsheet with the same three tabs and look as the original. */
-export function newSheetDoc({ gym, owner, whatsapp, email }) {
+export function newSheetDoc({ gym, owner, whatsapp, email, place = country() }) {
   const settings = [['Gym name', gym], ['Owner name', owner || 'Owner'], ['Owner WhatsApp (with country code)', whatsapp],
-    ['Owner email (daily report)', email], ['Country code', '91'], ['Currency symbol', '₹'],
+    ['Owner email (daily report)', email], ['Country code', place.cc], ['Currency symbol', place.cur],
     ['Remind days before expiry', '3'], ['Daily report hour (0-23)', '7']];
   return {
     properties: { title: gym + ' · GymOS', timeZone: 'Asia/Kolkata', locale: 'en_GB' },
     sheets: [
       clientsTab(HEADERS, CLIENT_FORMATS),
       tabDoc(2, 'Settings', 2, [rowOf(['Setting', 'Value'], BOLD), ...settings.map((r) => rowOf(r))], [280, 260]),
-      tabDoc(3, 'Plans', 3, [rowOf(['Plan name', 'Months', 'Price'], BOLD), ...DEFAULT_PLANS.map((r) => rowOf(r))], [160, 90, 90]),
+      tabDoc(3, 'Plans', 3, [rowOf(['Plan name', 'Months', 'Price'], BOLD), ...localPrices(DEFAULT_PLANS, place).map((r) => rowOf(r))], [160, 90, 90]),
     ],
   };
 }
