@@ -10,15 +10,16 @@ const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '
 /** Where replies to our emails go. The sending address has no inbox. */
 const SUPPORT = 'pranavdevlpr18@gmail.com';
 
-/** Two emails about the free trial: `soon` before it ends, `ended` once it is over. Payment is not open yet, so they ask the owner to write to us. */
-export function trialEmail(mail, { gym_name, kind }, endsAt, appUrl) {
+/** Two emails about the free trial: `soon` before it ends, `ended` once it is over. Until online payment is open they ask the owner to write to us. */
+export function trialEmail(mail, { gym_name, kind }, endsAt, appUrl, online = false) {
   const day = nice(new Date(Date.parse(endsAt) + 5.5 * 36e5).toISOString().slice(0, 10)), ended = mail === 'ended'; // India time
   const who = kind === 'trainer' ? 'clients' : 'members', name = gym_name || 'your account';
   const title = ended ? 'Your GymOS free trial has ended' : `Your GymOS free trial ends on ${day}`;
   const lead = ended
     ? `The free trial for ${name} ended on ${day}, so the app is locked for now. Your ${who} are safe in your own Google Sheet.`
     : `The free trial for ${name} ends on ${day}. After that the app locks until you have a plan. Your ${who} stay in your own Google Sheet.`;
-  const how = 'Online payment is not open yet. To keep using GymOS, reply to this email with the plan you want.';
+  const how = online ? 'To keep using GymOS, open the app and pick a plan. You can pay by UPI, card or net banking.'
+    : 'Online payment is not open yet. To keep using GymOS, reply to this email with the plan you want.';
   const plans = plansFor(kind).map((p) => [p.name, '₹' + p.price.toLocaleString('en-IN')]), link = appUrl + '/app';
   return {
     subject: title, reply_to: SUPPORT,

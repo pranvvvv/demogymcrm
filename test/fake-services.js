@@ -7,7 +7,7 @@ const colIndex = (c) => c.charCodeAt(0) - 65;
 export function fakeServices() {
   const f = {
     profiles: new Map(), google_connections: new Map(), subscriptions: new Map(), users: new Map(),
-    sheets: new Map(), emails: [], pushes: [], whatsapp: [], calls: [], rpc: [], adminLog: [], offer: { active: true, spots: 30, months: 3, taken: 28 }, authRequests: new Map(),
+    sheets: new Map(), emails: [], pushes: [], whatsapp: [], calls: [], rpc: [], adminLog: [], orders: new Map(), payments: [], offer: { active: true, spots: 30, months: 3, taken: 28 }, authRequests: new Map(),
     nextUser: { sub: 'g1', email: 'owner@example.com', name: 'Asha Rao' },
     scope: 'openid email profile https://www.googleapis.com/auth/drive.file',
     grantRefresh: true, revoked: new Set(), emailDown: false, maxParallelWrites: 0,
@@ -157,6 +157,24 @@ export function fakeServices() {
       if (req.headers.get('authorization') !== 'Bearer wt') return json({ error: { code: 190 } }, 401);
       f.whatsapp.push(await req.json());
       return json({ messages: [{ id: 'w1' }] });
+    }
+    if (url.host === 'api.razorpay.com') {
+      if (f.razorpayDown) return json({}, 500);
+      if (req.headers.get('authorization') !== 'Basic ' + btoa(f.razorpayKeys)) return json({ error: { description: 'Authentication failed' } }, 401);
+      const [, , kind, id, more] = url.pathname.split('/');
+      if (kind === 'orders' && req.method === 'POST') {
+        const order = { id: 'order_Test' + String(f.orders.size + 1).padStart(6, '0'), status: 'created', ...await req.json() };
+        f.orders.set(order.id, order);
+        return json(order);
+      }
+      if (kind === 'payments' && more === 'capture') {
+        const p = f.payments.find((x) => x.id === id), b = await req.json();
+        if (p.status !== 'authorized' || b.amount !== p.amount) return json({ error: { description: 'already captured' } }, 400);
+        p.status = 'captured';
+        return json(p);
+      }
+      if (!f.orders.has(id)) return json({ error: { description: 'The id provided does not exist' } }, 400);
+      return json(more === 'payments' ? { items: f.payments.filter((p) => p.order_id === id) } : f.orders.get(id));
     }
     if (url.host === 'api.resend.com') {
       if (f.emailDown) return json({}, 500);

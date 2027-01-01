@@ -112,7 +112,7 @@ const P={
   },
   payments(){
     const s=STAT,got=D.payments;
-    return page('Payments',D.setup.payments?'':'Razorpay is not connected yet',
+    return page('Payments',({live:'',test:'Razorpay is in test mode. Only you see the Pay buttons'})[D.setup.payments]??'Razorpay is not connected yet',
       '<div class="pair wide">'+box('Received each month','',chart(s.months.map(m=>({...m,n:m.collected,tick:MON[m.key.slice(5)-1]})),{every:PHONE.matches?3:1,name:'Money received each month',value:p=>rs(p.n),label:p=>monthText(p.key)}))+
       box('Money','',figs([['MRR',rs(s.mrr)],['Received this month',rs(s.collectedMonth)],['Received in total',rs(s.collected)]]))+'</div>'+
       box('All payments',got.length?some(got.length,'payment'):'',got.length?'<div class="rows">'+got.slice(0,200).map(p=>{const u=user(p.user);return line(p.user||'',esc(called(u)),esc(planName(p.plan,u&&u.kind)+', '+p.via+(p.note?', '+p.note:'')),(p.status==='paid'?'':'<s>')+rs(p.paise/100)+(p.status==='paid'?'':'</s>'),p.status==='paid'?nice(p.at):'Undone')}).join('')+'</div>'
@@ -122,12 +122,12 @@ const P={
     const on=(ok,yes,no)=>ok?yes:no,w=D.setup,noGoogle=D.users.filter(u=>u.sheet&&!u.google).length;
     return page('System','Updated '+clock(Date.now()),
       '<div class="pair">'+box('Health','',figs([['App and database','Working'],['Errors in the last 24 hours',num(D.errorsDay)],['Accounts without Google access',num(noGoogle),noGoogle?'They must connect Google again':''],['Changes saved today',num(STAT.active.at(-1).saves)]]))+
-      box('Services','',figs([['Razorpay payments',on(w.payments,'On','Not connected')],['Trial emails (Resend)',on(w.email,'On','Off','')],['Automatic WhatsApp test',on(w.whatsapp,'On','Off')],['Use an existing sheet',on(w.picker,'On','Off')]]))+'</div>'+
+      box('Services','',figs([['Razorpay payments',({live:'On',test:'Test mode'})[w.payments]||'Not connected'],['Trial emails (Resend)',on(w.email,'On','Off','')],['Automatic WhatsApp test',on(w.whatsapp,'On','Off')],['Use an existing sheet',on(w.picker,'On','Off')]]))+'</div>'+
       '<div class="pair">'+box('What you changed','Last 100','<div class="rows">'+(D.log.map(l=>'<div class="r"><span class="w"><b>'+(ACT[l.action]||esc(l.action))+'</b><span class="full">'+esc([l.action==='offer'?'':called(user(l.user)),l.detail].filter(Boolean).join('. '))+'</span></span><span class="e">'+dayText(dayOf(l.at))+'<br>'+clock(l.at)+'</span></div>').join('')||'<div class="r"><span class="w mute">Nothing yet.</span></div>')+'</div>')+
       box('Errors','Kept for 30 days','<div class="rows">'+(D.errors.map(l=>'<div class="r"><span class="w"><b>'+(PLACE[l.place]||esc(l.place))+'</b><span class="full">'+esc(l.message+(l.user?' ('+called(user(l.user))+')':''))+'</span></span><span class="e">'+dayText(dayOf(l.at))+'<br>'+clock(l.at)+'</span></div>').join('')||'<div class="r"><span class="w mute">No errors.</span></div>')+'</div>')+'</div>');
   },
 };
-const PLACE={action:'Opening or saving',setup:'Making a sheet',useSheet:'Using an existing sheet',morning:'Morning alert','sign-in':'Sign-in','trial email':'Trial email'};
+const PLACE={action:'Opening or saving',setup:'Making a sheet',useSheet:'Using an existing sheet',morning:'Morning alert','sign-in':'Sign-in','trial email':'Trial email',payment:'Online payment'};
 const ACT={offer:'Launch offer',free:'Gave free days',endFree:'Ended free days',pay:'Recorded a payment',undoPay:'Undid a payment',edit:'Edited details',note:'Changed the note',block:'Paused the account',unblock:'Opened the account again',remove:'Deleted an account'};
 
 function matching(){
@@ -227,7 +227,7 @@ const CARD={
   endFree(u){ask('End the free days?','<p>They were free until '+nice(u.free_until)+'. '+(Date.parse(u.paid_until)>Date.now()?'Their paid plan goes on.':Date.parse(u.trial_ends_at)>Date.now()?'Their free trial goes on until '+nice(u.trial_ends_at)+'.':'The app locks for them now.')+'</p>','Yes, end them','endFree',null,'Free days ended',true)},
   block(u){ask('Pause this account?','<p>'+esc(called(u))+' cannot use the app until you open it again. Nothing is deleted, and their Google Sheet stays theirs. Paid and free days keep running.</p>','Yes, pause it','block',null,'Account paused',true)},
   unblock(u){ask('Open it again?','<p>'+esc(called(u))+' gets back what is left of their plan, trial or free days.</p>','Yes, open it','unblock',null,'Account opened again')},
-  undoPay(u){const p=D.payments.find(x=>x.user===u.id&&x.status==='paid');ask('Undo this payment?','<p>'+rs(p.paise/100)+' from '+nice(p.at)+' stops counting, and the plan goes back to what it was before. This does not send any money back.</p>','Yes, undo it','undoPay',()=>({payment:p.id}),'Payment undone',true)},
+  undoPay(u){const p=D.payments.find(x=>x.user===u.id&&x.status==='paid');ask('Undo this payment?','<p>'+rs(p.paise/100)+' from '+nice(p.at)+' stops counting, and the plan goes back to what it was before. This does not send any money back. For an online payment, refund it in Razorpay too.</p>','Yes, undo it','undoPay',()=>({payment:p.id}),'Payment undone',true)},
   remove(u){const f=ask('Delete this account?','<p>This cannot be undone. Their sign-in, details and use are deleted. Their Google Sheet stays in their Drive, and past payments stay in your totals without a name. If they sign in again, they start a new free trial.</p><label class="f">Type '+esc(u.email)+' to confirm<input class="in" name="email" type="email" autocomplete="off" autocapitalize="none"></label>','Delete for good','remove',()=>{if(f.email.value.trim().toLowerCase()!==u.email.toLowerCase())throw new Error('That is not the same email address.');return{email:f.email.value}},'Account deleted',true)},
 };
 function offerCard(){

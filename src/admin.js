@@ -5,6 +5,7 @@
 import { AppError } from './google.js';
 import { RULES, today } from './gym.js';
 import { switchOffer } from './offer.js';
+import { payMode } from './pay.js';
 import { canEmail, nice } from './report.js';
 import { PLANS, accessOf, plansFor } from './plans.js';
 import { addPayment, adminData, adminLog, deleteUser, endPayments, getAccount, readOffer, undoPayment, updateProfile, updateSub } from './supabase.js';
@@ -17,7 +18,7 @@ export async function dashboard(env) {
   return {
     ...d, offer, users: d.users.map((u) => ({ ...u, access: accessOf(u), admin: isAdmin(env, u) })),
     today: today(), prices: PLANS,
-    setup: { email: canEmail(env), picker: !!(env.GOOGLE_API_KEY && env.GOOGLE_APP_ID), whatsapp: !!(env.WHATSAPP_TOKEN && env.WHATSAPP_PHONE_ID), payments: false },
+    setup: { email: canEmail(env), picker: !!(env.GOOGLE_API_KEY && env.GOOGLE_APP_ID), whatsapp: !!(env.WHATSAPP_TOKEN && env.WHATSAPP_PHONE_ID), payments: payMode(env) },
   };
 }
 

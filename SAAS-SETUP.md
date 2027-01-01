@@ -5,7 +5,7 @@ Merging to `main` makes Cloudflare replace the current live app, so finish steps
 Never put secrets in GitHub or in chat.
 
 ## 1. Supabase
-1. SQL Editor > New query > paste `supabase/migrations/0001_saas.sql` > Run. Do the same with `0002_kind_and_trial_mail.sql`, `0003_admin.sql` and `0004_launch_offer.sql`.
+1. SQL Editor > New query > paste `supabase/migrations/0001_saas.sql` > Run. Do the same with `0002_kind_and_trial_mail.sql`, `0003_admin.sql`, `0004_launch_offer.sql` and `0005_pay_early.sql`.
 2. Project Settings > API Keys: copy a **secret** key (starts with `sb_secret_`).
 3. After step 2 below: Authentication > Sign In / Providers > Google > turn on, paste the Google client ID, save. The secret is not needed there.
 
@@ -36,7 +36,7 @@ Workers & Pages > gymcrm > Settings > Variables and secrets.
 `GAS_URL` and `GAS_KEY` belong to the old version and can be deleted after launch.
 
 ## 4. Fill in the policy pages
-Filled in. Razorpay also asks for a physical address on the contact page: add it to `public/contact.html` and `privacy.html` before connecting payments.
+Filled in. Razorpay also asks for a physical address on the contact page: add it to `public/contact.html` and `privacy.html` before asking Razorpay to approve the account.
 
 ## 5. Your own gym
 Sign in and choose **Use my existing sheet** (needs the optional picker settings), then pick your current GymOS sheet.
@@ -58,10 +58,27 @@ Reaching real members needs each gym's own WhatsApp Business number, approved wo
 - **Logs:** every line is JSON with an `event` name. They hold no member details.
 - **Rollback:** Cloudflare > gymcrm > Settings > Build > Deploy command: `npm run deploy`. It tests, deploys, checks the live app and puts the previous version back if a check fails.
 
-## 8. Payments (later)
-Razorpay is not connected. Until it is, an account locks when its 7 days end. To open one by hand, use the admin dashboard:
-**Give free days**, or **Record payment** for money you received yourself. When Razorpay is added, save its payments with the
-`add_payment` function too, so they count in MRR. Prices live in `src/plans.js` (and on the landing and terms pages; a test checks they match).
+## 8. Payments (Razorpay)
+Run `supabase/migrations/0005_pay_early.sql` **before** merging this version. Without it, paying early costs the owner their remaining free days.
+
+Owners pay once for each period and the plan does not renew by itself. Three settings in Cloudflare switch it on:
+
+| Name | Type | Value |
+|---|---|---|
+| `RAZORPAY_KEY_ID` | Text | Starts with `rzp_test_` or `rzp_live_` |
+| `RAZORPAY_KEY_SECRET` | Secret | Shown once by Razorpay, together with the key ID |
+| `RAZORPAY_WEBHOOK_SECRET` | Secret | Any long random text. Type the same text in Razorpay's webhook form |
+
+1. **Test first.** In Razorpay switch to Test Mode > Account & Settings > API Keys > Generate. With test keys only the admin account sees the Pay buttons, so nobody else can get a plan with a test card.
+   Pay with a test card or UPI, check **Admin > Payments**, then press **Undo payment** on your account so it does not count in MRR.
+2. **Webhook**, once in Test Mode and again in Live Mode: Account & Settings > Webhooks > Add. Address `APP/api/razorpay`, the same secret as above, events `payment.authorized` and `payment.captured`.
+   It opens the plan even if the owner closes the app right after paying.
+3. **Go live** after Razorpay approves the account: replace the two keys with the live ones. Without the webhook secret, live payments stay off.
+
+- Razorpay shows prices in rupees. Cards from outside India need Razorpay's separate approval for international payments.
+- **Refunds:** refund in Razorpay, then press **Undo payment** in the admin dashboard. One does not do the other.
+- To open an account by hand, use **Give free days** or **Record payment** in the admin dashboard.
+- Prices live in `src/plans.js` (and on the landing and terms pages; a test checks they match).
 
 ## 9. Admin dashboard
 `APP/admin`, or **Admin dashboard** in the app's side panel. Only `pranavdevlpr18@gmail.com` gets in; set `ADMIN_EMAIL` (Text) in Cloudflare to use another Google account.
