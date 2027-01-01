@@ -1,8 +1,8 @@
 // GymOS service worker: keeps the app shell for offline, and shows the morning alert.
-const CACHE = 'gymos-v6';
-const SHELL = ['/app', '/app.js', '/attendance.js', '/trainer.js', '/trainer-rules.js', '/countries.js', '/theme.js', '/fonts/fonts.css', '/fonts/inter.woff2', '/fonts/inter-rupee.woff2', '/fonts/archivo.woff2', '/fonts/archivo-rupee.woff2',
+const CACHE = 'gymos-v7';
+const SHELL = ['/app', '/app.js', '/skeleton.js', '/attendance.js', '/trainer.js', '/trainer-rules.js', '/countries.js', '/theme.js', '/fonts/fonts.css', '/fonts/inter.woff2', '/fonts/inter-rupee.woff2', '/fonts/archivo.woff2', '/fonts/archivo-rupee.woff2',
   '/manifest.webmanifest', '/icons/icon-192.png?v=2', '/icons/icon-512.png?v=2', '/icons/mark.png?v=2', '/favicon.png?v=2'];
-const SCRIPTS = ['/app.js', '/attendance.js', '/trainer.js', '/trainer-rules.js', '/countries.js'];
+const SCRIPTS = ['/app.js', '/skeleton.js', '/attendance.js', '/trainer.js', '/trainer-rules.js', '/countries.js'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));

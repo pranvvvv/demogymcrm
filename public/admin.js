@@ -30,7 +30,7 @@ async function api(body){
 }
 function take(d){D=d;STAT=stats(d)}
 async function load(){
-  document.body.classList.add('busy');
+  document.body.classList.add('busy');if(!D)wait();
   try{take(await api());draw()}catch(e){if(D)toast(e.message);else $('#view').innerHTML='<p class="wait">'+esc(e.message)+'</p>'}
   document.body.classList.remove('busy');
 }
@@ -148,12 +148,32 @@ function download(){
   const rows=[['Name','Owner','Email','WhatsApp','Type','Status','Until','Plan','Joined','Last used','Days used (30)','Note'],...matching().map(u=>[u.gym,u.name,u.email,u.whatsapp,u.kind,STATE[u.access.status],u.access.until?dayOf(u.access.until):'',u.plan||'',dayOf(u.joined),u.seen?dayOf(u.seen):'',u.days,u.note])];
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+csv(rows)],{type:'text/csv'}));a.download='gymos-accounts-'+D.today+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1e4);
 }
+/* ---------- loading shapes, for the first load only: later ones keep the old numbers on screen ---------- */
+const bar=(w,cls='')=>'<i class="sk '+cls+'" style="width:'+w+'"></i>',times=(n,f)=>Array.from({length:n},(_,i)=>f(i)).join('');
+const W={
+  chart:size=>'<div class="sk-chart '+size+'"></div><div class="sk-more">'+bar('104px')+'</div>',
+  figs:list=>figs(list.map(k=>[k,bar('44px')])),
+  rows:(n,end=true)=>'<div class="rows">'+times(n,i=>'<div class="r"><span class="w"><b>'+bar(['46%','62%','38%','54%'][i%4])+'</b><span>'+bar(['58%','44%','66%'][i%3])+'</span></span>'+(end?'<span class="e"><b>'+bar('74px')+'</b>'+bar('52px')+'</span>':'')+'</div>')+'</div>',
+  overview:()=>box('','','<div class="rev"><div><h2>Monthly revenue (MRR)</h2><p class="big">'+bar('62%')+'</p><span class="mute">'+bar('70%')+'</span></div><div>'+W.chart('tall')+'</div></div>')+
+    box('Accounts',bar('68px'),'<div class="split">'+bar('100%','fill')+'</div><ul class="key">'+GROUPS.map(([,t])=>'<li><button type="button" disabled class="c-locked"><i></i>'+t+' <b>'+bar('16px')+'</b></button></li>').join('')+'</ul>')+
+    box('Launch offer',bar('20px'),'<p class="offer"><span>'+bar('86%')+'</span>'+bar('90px','field')+'</p>')+'<div class="pair wide">'+box('Needs you',bar('68px'),W.rows(4,false))+box('Money','',W.figs(['Yearly pace','Received this month','Received in total','Average per paying account','Paid after the trial','Stopped paying, last 30 days']))+'</div>'+
+    '<div class="pair">'+box('New accounts',bar('82px'),W.chart('half'))+box('Accounts used each day',bar('60px'),W.chart('half'))+'</div>',
+  users:()=>'<div class="tools">'+bar('100%','field')+'<div class="duo">'+bar('170px','field').repeat(2)+'</div><div class="duo">'+bar('170px','field').repeat(2)+'</div></div><section class="box flush"><table class="list"><thead><tr><th>Account</th><th>Type</th><th>Status</th><th>Until</th><th>Last used</th><th>Joined</th></tr></thead><tbody>'+
+    times(8,i=>'<tr><td><b>'+bar(['150px','190px','128px'][i%3])+'</b><small>'+bar(['190px','160px','210px'][i%3])+'</small></td>'+times(5,n=>'<td class="nw">'+bar(['46px','84px','78px','66px','78px'][n])+'</td>')+'</tr>')+'</tbody></table>'+W.rows(8)+'</section>',
+  payments:()=>'<div class="pair wide">'+box('Received each month','',W.chart('mid'))+box('Money','',W.figs(['MRR','Received this month','Received in total']))+'</div>'+box('All payments',bar('74px'),W.rows(6)),
+  system:()=>'<div class="pair">'+box('Health','',W.figs(['App and database','Errors in the last 24 hours','Accounts without Google access','Changes saved today']))+box('Services','',W.figs(['Razorpay payments','Trial emails (Resend)','Automatic WhatsApp test','Use an existing sheet']))+'</div>'+
+    '<div class="pair">'+box('What you changed','Last 100',W.rows(4))+box('Errors','Kept for 30 days',W.rows(3))+'</div>',
+};
+function wait(){
+  const v=at();lit(v);
+  $('#view').innerHTML='<div class="skel" role="status"><span class="vh">Loading…</span><div aria-hidden="true">'+page(v[0].toUpperCase()+v.slice(1),bar('108px'),W[v]())+'</div></div>';
+}
+const lit=v=>document.querySelectorAll('nav a').forEach(a=>a.hash==='#'+v?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'));
 const at=()=>P[location.hash.slice(1)]?location.hash.slice(1):'overview';
 function draw(){
-  if(!D)return;
+  if(!D){if($('#view .skel'))wait();return}
   const v=at();
-  $('#view').innerHTML=P[v]();
-  document.querySelectorAll('nav a').forEach(a=>a.hash==='#'+v?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'));
+  $('#view').innerHTML=P[v]();lit(v);
   if(v==='users')drawFound();
   if(seen){if(user(seen))drawPanel();else shut($('#panel'))}
 }

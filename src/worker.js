@@ -136,7 +136,7 @@ async function api(request, env, url, note, ctx) {
     const id = a.google.spreadsheet_id;
     ctx.waitUntil(logUse(env, uid, today(), 1, 0));
     return json({ ok: true, data: {
-      name: a.name, email: a.email, gym: a.gym, whatsapp: a.whatsapp,
+      name: a.name, email: a.email, gym: a.gym, kind: a.kind, whatsapp: a.whatsapp,
       googleOk: !!a.google.refresh_token_enc, sheetUrl: id ? 'https://docs.google.com/spreadsheets/d/' + id + '/edit' : null,
       access: accessOf(a.sub), plans: plansFor(a.kind), warnDays: TRIAL_WARN_DAYS,
       admin: isAdmin(env, a) || undefined,

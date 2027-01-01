@@ -387,6 +387,7 @@ test('a sheet without Settings and Plans tabs gets them on the first change', as
 test('trial emails: two days before the end and once it is over, each only once, never at night, with the right prices', async () => {
   const { cookie } = await signIn();
   await post('/api/setup', cookie, { gym: 'Asha Fitness', whatsapp: '9876543210', type: 'trainer' });
+  assert.equal((await (await get('/api/me', cookie)).json()).data.kind, 'trainer'); // picks the trainer's loading shapes
   const sub = f.subscriptions.get('user-g1'), at = (d) => new Date(Date.now() + d * 864e5).toISOString();
   const cron = async (utc = '06:00') => (await mf.getWorker()).scheduled({ cron: '*/10 * * * *', scheduledTime: new Date(`2026-12-26T${utc}:00Z`) });
   await cron();
@@ -456,4 +457,9 @@ test('an owner outside India gets a sheet with their own code, currency and pric
     assert.equal(saved.ok, true, saved.error);
     assert.equal(saved.data.clients[0].phone, '14155550199');
   }
+});
+
+test('every script of the app page is kept for offline use', () => {
+  const html = readFileSync('public/app.html', 'utf8'), shell = readFileSync('public/sw.js', 'utf8').match(/const SHELL = (\[[\s\S]*?\]);/)[1];
+  for (const [, src] of html.matchAll(/<script[^>]* src="([^"]+)"/g)) assert.ok(shell.includes(`'${src}'`), src);
 });

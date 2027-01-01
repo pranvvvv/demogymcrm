@@ -5,6 +5,7 @@ const WA_ICON='<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10
 const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 const DAY=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
 const $=s=>document.querySelector(s);
+const SK=window.gymSkeleton||{draw:()=>'home',homeCard:()=>'',attendance:()=>'<h1>Attendance</h1>',seen:()=>false,kind(){},came(){}}; // the app also works without its loading shapes
 const calm=matchMedia('(prefers-reduced-motion:reduce)');
 const esc=v=>String(v??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 const pad=n=>String(n).padStart(2,'0');
@@ -465,6 +466,12 @@ function enter(dir){
   [...v.children].forEach((x,i)=>x.style.setProperty('--n',i));v.querySelectorAll('.row').forEach((x,i)=>x.style.setProperty('--n',i+1));
   v.classList.add('enter');enter.t=setTimeout(()=>v.classList.remove('enter'),1100);
 }
+/* Which tab is lit, and the page's name for the header. */
+function tabs(v){
+  const all=[...document.querySelectorAll('nav>*:not(.ind)')],nav=$('#nav');nav.dataset.at=v;const at=all.findIndex(a=>a.dataset.v===v);nav.classList.toggle('none',at<0);if(at>=0)nav.style.setProperty('--i',at);
+  $('#ttl').textContent=titles()[v]||T.titles[v];
+  all.forEach(a=>{if(a.dataset.v===v)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
+}
 /* Header, tab bar and badge. */
 function chrome(v){
   document.body.classList.toggle('trainer',isT());
@@ -477,9 +484,7 @@ function chrome(v){
   $('#today').textContent=short(tdy());
   $('#demo').hidden=!!S.settings.live;
   accountBar();
-  const tabs=[...document.querySelectorAll('nav>*:not(.ind)')],nav=$('#nav');nav.dataset.at=v;const at=tabs.findIndex(a=>a.dataset.v===v);nav.classList.toggle('none',at<0);if(at>=0)nav.style.setProperty('--i',at);
-  $('#ttl').textContent=titles()[v];
-  tabs.forEach(a=>{if(a.dataset.v===v)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
+  tabs(v);
   const due=toRemind().length;const b=$('#badge');b.classList.toggle('new',b.textContent!==String(due));b.hidden=!due;b.textContent=due;
 }
 /* New data arrived while the owner may be typing: keep the search box as it is. The member card is outside the page, so it stays too. */
@@ -530,7 +535,7 @@ function saveSure(fn,args){
 }
 const tryRun=(...a)=>run(...a).catch(e=>toast('Not saved. '+((e&&e.message)||'Please try again.')));
 /* The sheet's answer. While other saves are still on their way, keep showing them. */
-function take(d){saved=d;if(!waiting){const same=JSON.stringify(S)===JSON.stringify(d);S=d;if(!same)refresh();else if(ready&&!gated)chrome(view())}remember();if(d.settings.type!==take.type){take.type=d.settings.type;tellWorker()}}
+function take(d){saved=d;if(!waiting){const same=JSON.stringify(S)===JSON.stringify(d);S=d;if(!same)refresh();else if(ready&&!gated)chrome(view())}remember();if(d.settings.type!==take.type){take.type=d.settings.type;if(MODE==='api')SK.kind(d.settings.type||'gym');tellWorker()}}
 const load=()=>call('getData').then(take);
 /* The morning alert arrives without any content, so the service worker needs to know which wording to show. */
 function tellWorker(){if(MODE==='api'&&'caches' in window)caches.open('gymos-kind').then(c=>c.put('/kind',new Response(S.settings.type||'gym'))).catch(()=>{})}
@@ -589,7 +594,7 @@ document.addEventListener('click',e=>{
   if(t.id==='copy'){navigator.clipboard?.writeText(reportText()).then(()=>toast('Report copied'),()=>toast('Select the text to copy'));return}
   const a=t.dataset.act,id=t.dataset.id;
   if(a==='close'){closeSheet();if(t.hash===location.hash)scrollTo(0,0);return}
-  if(a==='add'){if(editId){editId='';form=null}addCard();return}
+  if(a==='add'){if(!ready){toast('One moment, still loading');return}if(editId){editId='';form=null}addCard();return}
   if(a==='paid'){tryRun('markPaid',[id],'Marked as paid');member(id,true)}
   if(a==='collect')collect();
   if(a==='got'){if(t.dataset.sure){tryRun('markPaid',[id],'Marked as paid');$('#sheet').focus({preventScroll:true})}else{t.dataset.sure='1';t.classList.add('ink');t.textContent='Sure?'}}
@@ -610,7 +615,8 @@ function shortcut(){if(location.hash!=='#add')return;history.replaceState(null,'
 window.addEventListener('hashchange',()=>{
   if(location.hash==='#add'&&ready&&!gated){shortcut();return}
   const order=Object.keys(titles()),v=view(),dir=Math.sign(order.indexOf(v)-order.indexOf(tab));tab=v;
-  render();window.scrollTo(0,0);
+  if(loading)skeleton();else render();
+  window.scrollTo(0,0);
   if(ready&&!gated)enter(dir);
 });
 const onScroll=()=>{const c=document.body.classList;c.toggle('scrolled',scrollY>4);c.toggle('titled',scrollY>48&&!gated&&view()!=='home')};
@@ -823,7 +829,7 @@ function settingsList(){
 V.settings=()=>'<h1>Settings</h1><div class="settings">'+settingsList()+'</div>';
 const T=trainerApp({callBtn,quick,state:()=>S,on:isT,view,esc,nice,short,first,initials,money,cur,tdy,rd,when,all,openSheet,closeSheet,run,tryRun,toast,render,refresh,$,WA_ICON,waUrl,waBtn,row,remRow,paged,plateOf,popTop:t=>popTop(t),
   refuse:(...a)=>refuse(...a),DAY,pd,fmtPhone,startQueue:l=>startQueue(l),queueNext:()=>queueNext(),alertCard:()=>alertCard(),payPill,kindOf,daysLeftText,memberLines:c=>AT.memberLines(c),homeCard:()=>AT.homeCard(),more:k=>{shown[k]=(shown[k]||PAGE)+PAGE}});
-const AT=attendanceApp({esc,$,all,one,openSheet,closeSheet,toast,render,view,initials,short,addDays,stPill,payPill,waBtn,paged,isT,left,tdy,api,state:()=>S,demo:MODE==='demo',gates:GATES,gate:c=>gate(c),popTop:t=>popTop(t),refuse:(...a)=>refuse(...a),WA_ICON});
+const AT=attendanceApp({esc,$,all,one,openSheet,closeSheet,toast,render,view,initials,short,addDays,stPill,payPill,waBtn,paged,isT,left,tdy,api,SK,state:()=>S,demo:MODE==='demo',gates:GATES,gate:c=>gate(c),popTop:t=>popTop(t),refuse:(...a)=>refuse(...a),WA_ICON});
 Object.assign(V,AT.V);
 const TV={...T.V,...AT.V,members:V.members,settings:V.settings};
 
@@ -938,7 +944,7 @@ let replacing=false; // the owner said yes to a new sheet in place of a deleted 
 function gate(name,msg){
   if(name==='signed_out'){forget();waiting=0;location.replace('/');return}
   if(name==='plan_needed'&&ME&&ME.access.ok){location.reload();return}
-  gated=name;closeSheet();document.body.classList.add('gated');
+  gated=name;loading=false;closeSheet();document.body.classList.remove('loading');document.body.classList.add('gated');
   if(ME)$('#gym').textContent=ME.gym||'GymOS';
   $('#demo').hidden=true;$('#view').innerHTML='<section class="gate">'+GATE[name](msg)+'</section>';
   if(name==='setup'){
@@ -991,36 +997,38 @@ document.addEventListener('click',e=>{
   else if(t.dataset.go==='logout')(canAlert?alertsOff().catch(()=>{}):Promise.resolve()).then(()=>api('/api/logout',{})).then(()=>{forget();location.replace('/')}).catch(x=>toast(x.message));
 });
 
-/* Grey shapes in the same places as the home screen, shown only when there is nothing saved on this device yet. */
-function skeleton(){
-  const bar=(w,h)=>'<i class="sk" style="width:'+w+';height:'+h+'px"></i>';
-  const line='<div class="row"><i class="sk av"></i><span class="who">'+bar('60%',16)+bar('40%',12)+'</span></div>';
-  $('#view').innerHTML='<div role="status" aria-label="Loading your members"><section class="hero sk-hero"></section><div class="grid two"><section class="card">'+bar('55%',24)+'<div class="list" style="margin-top:16px">'+line.repeat(3)+'</div></section><section class="card">'+bar('45%',24)+'<div class="list" style="margin-top:16px">'+line.repeat(2)+'</div></section></div></div>';
-}
-function show(){if(!ready)document.body.classList.add('roll');ready=true;gated='';document.body.classList.remove('gated')}
+/* The loading shapes of the page that is asked for, shown only when there is nothing saved on this device yet. Changing tabs meanwhile changes the shapes. */
+let loading=false;
+function skeleton(){loading=true;document.body.classList.add('loading');tabs(SK.draw())}
+/* Data that takes the place of the loading shapes fades in where they stood. Only a quick start gets the moving entrance. */
+function show(){
+  const soft=SK.seen();if(!ready&&!soft)document.body.classList.add('roll');
+  if(soft){const v=$('#view');v.classList.add('arrive');setTimeout(()=>v.classList.remove('arrive'),400)}
+  ready=true;gated='';loading=false;document.body.classList.remove('gated','loading');return soft}
 function start(){
-  if(MODE==='demo')return call('getData').then(d=>{show();S=saved=d;render();enter(0);shortcut();AT.load()});
+  if(MODE==='demo')return call('getData').then(d=>{const soft=show();S=saved=d;render();if(!soft)enter(0);shortcut();AT.load()});
   const last=recall();
-  if(last&&last.ME&&last.data&&!ready){ME=last.ME;S=saved={...last.data,today:indiaToday()};show();render();enter(0);shortcut()}
-  else if(!ready)skeleton();
+  if(last&&last.ME&&last.data&&!ready){ME=last.ME;S=saved={...last.data,today:indiaToday()};const soft=show();render();if(!soft)enter(0);shortcut()}
+  else if(!ready||gated)skeleton();
   // Both at once; the account answer decides whether the members may be shown.
   const members=api('/api',{action:'getData',args:[]});members.catch(()=>{});
   const order=openOrder();
   return (order?checkOrder(order).catch(()=>{}):Promise.resolve()).then(()=>api('/api/me')).then(me=>{
     ME=me;
+    if(loading&&me.kind){SK.kind(me.kind);skeleton()} // the account knows gym or trainer before the sheet has answered
     if(!me.access.ok)return gate('plan_needed');
     if(!me.googleOk)return gate('reconnect');
     if(!me.sheetUrl)return gate('setup');
     return members.then(d=>{const first=!ready||gated;show();take(d);if(first){render();shortcut()}trialNotice();AT.load()});
   }).catch(e=>{
     if(GATES.includes(e.code))gate(e.code);
-    else if(ready&&!gated)toast(e.message+' Showing your last saved view.');
+    else if(ready&&!gated){toast(e.message+' Showing your last saved view.');AT.gaveUp(e.message)}
     else gate('error',e.message)});
 }
 if(MODE==='api'&&'serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}));
 /* An app on the home screen can stay open for days. When it comes back to the front, take a new version if there is one and nothing is being typed or saved. */
 if(MODE==='api'){
-  const stamp=()=>Promise.all(['/app.js','/attendance.js','/trainer.js','/trainer-rules.js','/countries.js'].map(f=>fetch(f,{method:'HEAD',cache:'no-store'}).then(r=>r.ok?r.headers.get('etag'):null))).then(t=>t.every(Boolean)?t.join():null).catch(()=>null);
+  const stamp=()=>Promise.all(['/app.js','/skeleton.js','/attendance.js','/trainer.js','/trainer-rules.js','/countries.js'].map(f=>fetch(f,{method:'HEAD',cache:'no-store'}).then(r=>r.ok?r.headers.get('etag'):null))).then(t=>t.every(Boolean)?t.join():null).catch(()=>null);
   const mine=stamp();
   document.addEventListener('visibilitychange',async()=>{
     if(document.hidden)return;
