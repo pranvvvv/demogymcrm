@@ -209,7 +209,7 @@ V.reminders=()=>{
   ${part('Tomorrow\'s sessions',tm.length||'',tm.map(s=>slotRow(s,wa(client(s.client),MSG.remind(client(s.client),s),'Remind','tmr'+keyOf(s)))).join('')+(tm.length>1?'<button class="btn block more" data-act="tomorrow" style="margin-top:8px">Remind all, one after another</button>':''),'Nobody is booked tomorrow.')}
   ${part('Ending soon',m.soon.length||'',m.soon.sort((a,b)=>rank(a)-rank(b)).map(c=>remRow(c,'soon','Remind')).join(''),'Clients show up here when '+sessionsText(set().lowSessions||2)+' or '+x.rd()+' days are left.')}
   ${part('Time to renew',gone.length||'',gone.map(c=>remRow(c,'expired','Renew')).join(''),'No finished packs.')}
-  ${part('Payment pending',cur()+money(m.due),paged('pending',m.pending,c=>remRow(c,'pay','Ask')),'Everyone has paid.')}
+  ${part('Payment pending',esc(cur())+money(m.due),paged('pending',m.pending,c=>remRow(c,'pay','Ask')),'Everyone has paid.')}
   ${away.length?part('Not seen for a week',away.length,paged('away',away,c=>'<div class="row"><span class="av '+c.st+'">'+esc(initials(c.name))+'</span><button class="who" data-open="'+esc(c.id)+'"><b>'+esc(c.name)+'</b><span>'+esc(c.last?'Last trained '+short(c.last):'No session yet')+'</span></button>'+wa(c,MSG.checkin(c),'Check in','in'+c.id)+'</div>'),''):''}
   </div>`;
 };

@@ -17,6 +17,7 @@ import { hourNow, today } from './gym.js';
 import { log, logError } from './log.js';
 import { PLANS, TRIAL_DAYS, TRIAL_WARN_DAYS, accessOf, plansFor } from './plans.js';
 import { openOffer } from './offer.js';
+import { readText } from './read-text.js';
 import { canPay, newOrder, payMode, settle, webhook } from './pay.js';
 import { canEmail, sendEmail, trialEmail } from './report.js';
 import { dueReports, ensureAccount, getAccount, logUse, markTrialMail, saveError, signInWithGoogle, trialsToMail, updateGoogle } from './supabase.js';
@@ -26,7 +27,8 @@ export { Gym } from './gym-object.js';
 const SESSION_DAYS = 30;
 const MAX_BODY = 20_000;
 /** For answers made here. Files in public/ get theirs from public/_headers. */
-const SAFE = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'strict-origin-when-cross-origin', 'strict-transport-security': 'max-age=31536000' };
+const SAFE = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'strict-origin-when-cross-origin', 'strict-transport-security': 'max-age=31536000',
+  'x-frame-options': 'DENY', 'content-security-policy': "default-src 'none'; frame-ancestors 'none'" };
 const json = (obj, status = 200, headers = {}) =>
   new Response(JSON.stringify(obj), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...SAFE, ...headers } });
 const fail = (error, status, code) => json({ ok: false, error, code }, status);
@@ -180,8 +182,8 @@ async function api(request, env, url, note, ctx) {
 }
 
 async function readBody(request) {
-  const text = await request.text();
-  if (text.length > MAX_BODY) return { refused: fail('That is too much text to save.', 413) };
+  const text = await readText(request, MAX_BODY);
+  if (text === null) return { refused: fail('That is too much text to save.', 413) };
   let body = null;
   try { body = JSON.parse(text); } catch { /* answered below */ }
   return body && typeof body === 'object' ? { body } : { refused: fail('Not allowed', 400) };

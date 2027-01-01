@@ -1,4 +1,6 @@
-# GymOS: 5-minute setup
+# The original single-gym version (retired)
+
+**Do not use this with real members.** It has no sign-in: anyone with the web app address can read, change and delete them. Use GymOS instead.
 
 Flow: **Add form → Google Sheet → Dashboard → WhatsApp reminder → Morning report**
 

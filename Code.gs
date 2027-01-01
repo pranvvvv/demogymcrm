@@ -59,7 +59,7 @@ function doGet(e) {
  * POST to the /exec URL with header Content-Type: text/plain and body:
  *   {"action":"saveClient","args":[{...}],"key":"YOUR_KEY"}
  * Allowed actions: getData, saveClient, markPaid, renewClient, deleteClient, markReminded, sendReportNow
- * If "API key" is filled in the Settings tab, every call must send the same key.
+ * Every call must send the "API key" from the Settings tab. While that is empty, every call is refused.
  */
 var API_ACTIONS = { getData: getData, saveClient: saveClient, markPaid: markPaid, renewClient: renewClient,
   deleteClient: deleteClient, markReminded: markReminded, sendReportNow: sendReportNow };
@@ -74,7 +74,8 @@ function apiRun_(action, args, key) {
   var out;
   try {
     var need = String(getSettings_().apiKey || '').trim();
-    if (need && String(key || '') !== need) throw new Error('Invalid API key');
+    // No key set means closed, not open: this address needs no sign-in.
+    if (!need || String(key || '') !== need) throw new Error('Invalid API key');
     var fn = API_ACTIONS[action];
     if (!fn) throw new Error('Unknown action: ' + action);
     out = { ok: true, data: fn.apply(null, args) };

@@ -5,7 +5,7 @@ Merging to `main` makes Cloudflare replace the current live app, so finish steps
 Never put secrets in GitHub or in chat.
 
 ## 1. Supabase
-1. SQL Editor > New query > paste `supabase/migrations/0001_saas.sql` > Run. Do the same with `0002_kind_and_trial_mail.sql`, `0003_admin.sql`, `0004_launch_offer.sql` and `0005_pay_early.sql`.
+1. SQL Editor > New query > paste `supabase/migrations/0001_saas.sql` > Run. Do the same with `0002_kind_and_trial_mail.sql`, `0003_admin.sql`, `0004_launch_offer.sql`, `0005_pay_early.sql` and `0006_close_defaults.sql`.
 2. Project Settings > API Keys: copy a **secret** key (starts with `sb_secret_`).
 3. After step 2 below: Authentication > Sign In / Providers > Google > turn on, paste the Google client ID, save. The secret is not needed there.
 
@@ -33,14 +33,15 @@ Workers & Pages > gymcrm > Settings > Variables and secrets.
 | `RESEND_API_KEY` | Secret | For free trial and plan emails only. A **Sending access** key from Resend. Nothing is emailed until this is set |
 | `EMAIL_FROM` | Text | For example `GymOS <hello@yourdomain.com>`, on a domain verified in Resend. A workers.dev address cannot send email |
 
-`GAS_URL` and `GAS_KEY` belong to the old version and can be deleted after launch.
+`GAS_URL`, `GAS_KEY`, `google-client` and `supabase-sec` are leftovers that no code reads. Delete them.
+A key that was ever pasted in a chat, email or file counts as leaked: make a new one and delete the old one.
 
 ## 4. Fill in the policy pages
 Filled in. Razorpay also asks for a physical address on the contact page: add it to `public/contact.html` and `privacy.html` before asking Razorpay to approve the account.
 
 ## 5. Your own gym
 Sign in and choose **Use my existing sheet** (needs the optional picker settings), then pick your current GymOS sheet.
-Afterwards, delete the daily trigger in the old Apps Script so you do not get two reports.
+Afterwards, in the old Apps Script: **Deploy > Manage deployments > Archive**, because its address shows members to anyone without sign-in. Delete its daily trigger too, so you do not get two reports.
 
 ## 6. Automatic WhatsApp reminders (test only)
 Off until these are set. Uses WhatsApp's official Cloud API with Meta's free test number, which reaches up to 5 numbers you verify.
