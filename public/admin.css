@@ -38,6 +38,15 @@ main{margin-left:var(--side);padding:88px 32px 48px 20px}}
 .pair{display:grid;gap:0 16px;align-items:start}@media(min-width:1080px){.pair{grid-template-columns:repeat(2,minmax(0,1fr))}.pair.wide{grid-template-columns:minmax(0,1.7fr) minmax(0,1fr)}.pair>.box{height:calc(100% - 16px)}}
 .wait{color:var(--mute);padding:40px 0}
 
+/* loading shapes: bars inside the real page's own classes, so nothing moves when the numbers arrive */
+.sk{display:inline-block;height:.74em;border-radius:.3em;max-width:100%;background:var(--card2)}.sk.fill{display:block;height:100%;width:100%;border-radius:4px}.sk.field{display:block;height:48px;border-radius:13px}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.sk-chart{border-radius:8px;background:repeating-linear-gradient(var(--line) 0 1px,#0000 1px 25%)}.sk-chart.tall{aspect-ratio:640/200}.sk-chart.mid{aspect-ratio:640/190}.sk-chart.half{aspect-ratio:560/190}@media(max-width:700px){.sk-chart.sk-chart{aspect-ratio:330/170}}
+.sk-more{margin-top:10px;padding:4px 0;font-size:13.5px}
+.skel{cursor:progress}.skel .box,.skel .tools{position:relative;overflow:hidden}
+@media(prefers-reduced-motion:no-preference){.skel .box::after,.skel .tools::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,#0000 25%,light-dark(#ffffffb3,#ffb59d1f) 50%,#0000 75%);transform:translateX(-100%);animation:shine 1.7s ease-in-out infinite}
+@keyframes shine{60%,to{transform:translateX(100%)}}.skel{animation:fade .2s .12s both}@keyframes fade{from{opacity:0}}}
+
 /* revenue */
 .rev{display:grid;gap:20px}@media(min-width:760px){.rev{grid-template-columns:240px minmax(0,1fr)}}
 .rev .big{font:900 clamp(46px,8vw,60px)/1 var(--head);font-stretch:112%;letter-spacing:-.02em;margin:8px 0 6px}

@@ -1,6 +1,6 @@
 /* Check-ins from the gym's fingerprint or face machine: who came today, and the steps to connect a machine. app.js hands over its helpers as `x`. */
 export function attendanceApp(x){
-const {esc,$,all,api,one,popTop,openSheet,closeSheet,toast,render,view,refuse,initials,short,addDays,stPill,payPill,waBtn,paged,isT,WA_ICON}=x;
+const {esc,$,all,api,one,popTop,openSheet,closeSheet,toast,render,view,refuse,initials,short,addDays,stPill,payPill,waBtn,paged,isT,WA_ICON,SK}=x;
 let A=null,failed='',day='',timer=0,sawTouch='',w={step:1,serial:'',name:'',https:false};
 const machines=()=>A?A.machines:[];
 const known=()=>new Map((A&&A.numbers||[]).map(n=>[n.number,n.member]));
@@ -14,13 +14,15 @@ const stateText=m=>({wait:'Not connected yet',on:'Connected',off:'No contact sin
 const ask=(job,more={})=>(x.demo?demo(job,more):api('/api/attendance',{do:job,...more})).then(d=>{A={...A,...d};failed='';return d},e=>{if(x.gates.includes(e.code))x.gate(e.code);throw e});
 const touches=()=>machines().map(m=>m.touched).join();
 function load(){
-  return ask('list').then(()=>{sawTouch=touches();draw()}).catch(e=>{failed=e.message;if(view()==='attendance')draw()});
+  return ask('list').then(()=>{sawTouch=touches();if(!x.demo)SK.came(machines().length?Math.min(3,cameOn(A.today).length):'none');draw()}).catch(e=>{failed=e.message;if(!A||view()==='attendance')draw()});
 }
+/* The app could not reach the server at all: stop showing loading shapes for something that is not on its way. */
+function gaveUp(m){if(!A){failed=m;draw()}}
 /* Home gets its card, the attendance page its list. The steps are never redrawn while somebody is typing in them. */
 function draw(){
   const v=view(),box=$('#came');
   if(v==='home'&&box)box.innerHTML=homeCard();
-  else if(v==='attendance'&&!$('#scrim').classList.contains('on')){const y=scrollY;render();scrollTo(0,y)}
+  else if(v==='attendance'&&(!$('#scrim').classList.contains('on')||$('#view .skel'))){const y=scrollY;render();scrollTo(0,y)}
 }
 /* While a page with live news is open, ask the server if the machine did anything. The sheet is only read again after a new check-in. */
 function watch(v){
@@ -76,7 +78,7 @@ const LATER='gymos-machine-later';
 const later=()=>{try{return localStorage.getItem(LATER)}catch(e){return ''}};
 const people=n=>n+' '+one()+(n===1?'':'s');
 function homeCard(){
-  if(!A)return '';
+  if(!A)return failed?'':SK.homeCard(isT());
   if(!machines().length)return isT()||later()?'':'<section class="card at-top"><h2>Biometric attendance</h2><p class="sub">Connect your fingerprint or face machine, and see here who came today.</p><div class="actions"><a class="btn hot" href="#connect" data-at="start">Connect machine</a><button class="btn" data-at="later">Not now</button></div></section>';
   const list=cameOn(A.today),ended=list.filter(p=>p.c&&p.c.st==='expired').length;
   return '<section class="card at-top"><h2>Came today <small><a href="#attendance">See all</a></small></h2><p class="sub">'+(list.length?people(list.length)+(ended?', '+ended+' with an ended plan':''):'Nobody yet.')+'</p><div class="list">'+list.slice(0,3).map(cameRow).join('')+'</div></section>';
@@ -84,7 +86,7 @@ function homeCard(){
 const V={};
 V.attendance=()=>{
   const head='<h1>Attendance</h1>';
-  if(!A)return head+(failed?'<p class="sub" style="margin:8px 0 16px">'+esc(failed)+'</p><button class="btn" data-at="reload">Try again</button>':'<p class="sub" role="status" style="margin-top:8px">Loading…</p>');
+  if(!A)return failed?head+'<p class="sub" style="margin:8px 0 16px">'+esc(failed)+'</p><button class="btn" data-at="reload">Try again</button>':'<div class="skel" role="status"><span class="vh">Loading…</span><div aria-hidden="true">'+SK.attendance()+'</div></div>';
   if(!machines().length)return head+'<p class="sub" style="margin:8px 0 16px">See who came today, straight from your fingerprint or face machine.</p>'+
     '<section class="card"><h2>Connect your machine</h2><ol class="how"><li>You type one address into the machine.</li><li>Your '+one()+'s touch it as they do now.</li><li>Their names show up here and in your Google Sheet.</li></ol>'+
     '<a class="btn hot block" href="#connect" data-at="start">Start</a></section>'+worksWith();
@@ -251,5 +253,5 @@ function demo(job,{serial,name,number,member}){
   }
   return Promise.resolve(JSON.parse(JSON.stringify({today:t,machines:D.machines,...(job==='status'?{}:{visits:D.visits,numbers:D.numbers})})));
 }
-return{V,load,shown,memberLines,homeCard:()=>'<div id="came">'+homeCard()+'</div>',has:()=>machines().length>0};
+return{V,load,gaveUp,shown,memberLines,homeCard:()=>'<div id="came">'+homeCard()+'</div>',has:()=>machines().length>0};
 }
