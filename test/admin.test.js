@@ -205,7 +205,9 @@ test('the database functions: payments, use, totals and who may call them', asyn
   await db.query("insert into profiles (id, email) values ($1, 'a@example.com')", [id]);
   await db.query('insert into subscriptions (user_id) values ($1)', [id]);
   const pay = (plan, months, ref) => one('select add_payment($1, $2, $3, 67000, $4, $5, $6)', [id, plan, months, 'UPI', ref, '']);
+  const trialEnd = await one('select trial_ends_at from subscriptions where user_id = $1', [id]);
   const first = await pay('monthly', 1, 'r1');
+  assert.ok(first - trialEnd > 27 * 864e5); // paying during the trial keeps the trial's days
   assert.deepEqual(await pay('monthly', 1, 'r1'), first); // a double tap pays once
   const second = await pay('quarterly', 3, 'r2'); // starts when the first ends
   assert.equal(second.getUTCMonth(), (first.getUTCMonth() + 3) % 12);

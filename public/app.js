@@ -684,24 +684,55 @@ if(canAlert)phonePush().then(s=>{if(s){alertsOn=true;if(alertPage())refresh()}})
 
 /* ---------- account, setup and plans ---------- */
 
-const perMonth=p=>p.months>1?cur()+money(Math.round(p.price/p.months))+' a month':'Billed every month';
+const perMonth=p=>p.months>1?cur()+money(Math.round(p.price/p.months))+' a month':'One month';
 const daysText=n=>n+(n===1?' day':' days');
 const ownerName=()=>S.settings.owner&&S.settings.owner!=='Owner'?S.settings.owner:ME?ME.name||'':'';
 const myInitials=()=>initials(ownerName()||(ME?ME.email:G()));
 const FREE={trial:'Free trial',free:'Free access'};
-/* Free access given by GymOS can run for months, so it is only counted down near its end. */
-const onDays=()=>ME.access.status==='trial'||ME.access.status==='free'&&ME.access.daysLeft<=7;
+/* A paid plan, or free access given by GymOS, can run for months, so it is only counted down near its end. */
+const onDays=()=>ME.access.status==='trial'||(ME.access.status==='free'||ME.access.status==='paid')&&ME.access.daysLeft<=7;
 function accountBar(){
   const m=$('#me'),t=$('#trial');m.hidden=false;m.textContent=myInitials();
   if(!ME)return;
   t.hidden=!onDays();t.textContent=daysText(ME.access.daysLeft)+' left';
 }
-function planList(){return '<div class="price">'+ME.plans.map(p=>'<div class="plan"><span><b>'+esc(p.name)+'</b><span>'+esc(perMonth(p))+'</span></span><span class="amt">₹'+esc(money(p.price))+'</span></div>').join('')+'</div>'}
+function planList(){return '<div class="price">'+ME.plans.map(p=>'<div class="plan"><span><b>'+esc(p.name)+'</b><span>'+esc(perMonth(p))+'</span></span>'+(ME.billing?'<button class="btn hot" type="button" data-pay="'+esc(p.id)+'">Pay ₹'+esc(money(p.price))+'</button>':'<span class="amt">₹'+esc(money(p.price))+'</span>')+'</div>').join('')+'</div>'}
 const payNote=()=>'<p class="note">Online payment is not open yet. <a href="/contact" target="_blank" rel="noopener">Contact us</a> to keep using GymOS. Everything you saved stays in your Google Sheet.</p>';
-/* The free trial is about to end: say so once a day. An app left open on the home screen asks again when it comes back to the front. */
+const payFoot=()=>ME.billing?'<p class="note">Pay by UPI, card or net banking through Razorpay. '+(ME.access.ok?'Your new plan starts when your current days end, so you lose nothing by paying early. ':'')+'It does not renew by itself.</p>':payNote();
+
+/* ---------- paying for GymOS ---------- */
+/* The order is remembered for an hour, in case the phone closes the app while the owner is in their UPI app. */
+const ORDER='gymos-order';let paying=false;
+function openOrder(){try{const o=JSON.parse(localStorage.getItem(ORDER));return o&&Date.now()-o.at<36e5?o.id:''}catch(e){return''}}
+function keepOrder(id){try{id?localStorage.setItem(ORDER,JSON.stringify({id,at:Date.now()})):localStorage.removeItem(ORDER)}catch(e){}}
+/* Our server asks Razorpay; what this page believes does not count. */
+const checkOrder=id=>api('/api/pay/check',{order:id}).then(r=>{if(r.paid)keepOrder('');return r.paid});
+const loadScript=(src,there,sorry)=>new Promise((res,rej)=>{if(there()){res();return}const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=()=>{s.remove();rej(new Error(sorry))};document.head.append(s)});
+function pay(b){
+  if(paying)return;paying=true;
+  const label=b.textContent,all=document.querySelectorAll('[data-pay]'),free=()=>{all.forEach(x=>{x.disabled=false});b.textContent=label};
+  all.forEach(x=>{x.disabled=true});b.textContent='Opening…';
+  Promise.all([api('/api/pay/order',{plan:b.dataset.pay}),loadScript('https://checkout.razorpay.com/v1/checkout.js',()=>window.Razorpay,'Could not open the payment page. Check your internet and try again.')]).then(([o])=>{
+    keepOrder(o.order);free();closeSheet();
+    new Razorpay({key:o.key,order_id:o.order,amount:o.amount,currency:'INR',name:'GymOS',description:o.plan+' plan',image:location.origin+'/icons/icon-192.png',
+      prefill:{name:ownerName(),email:ME.email,contact:ME.whatsapp?'+'+ME.whatsapp:''},theme:{color:'#c93a17'},
+      handler:()=>afterPay(o.order,true),modal:{ondismiss:()=>afterPay(o.order,false)}}).open();
+  }).catch(e=>{paying=false;free();toast(e.message)});
+}
+/* Closing the window can also follow a payment made in another app, so that is checked too. */
+function afterPay(id,done){
+  paying=false;if(done)toast('Checking your payment…');
+  checkOrder(id).then(paid=>{
+    if(paid)return start().then(()=>{if(!gated)openSheet(popTop('Payment received')+'<p class="sub" style="margin:0 4px 16px">Thank you! GymOS is paid until '+esc(planUntil())+'.</p><button class="btn hot block" data-act="close">Done</button>','pop')});
+    if(done)throw 0;
+  }).catch(()=>{if(done)openSheet(popTop('Payment is being confirmed')+'<p class="sub" style="margin:0 4px 16px">Please do not pay again. Your plan opens as soon as your bank confirms it, usually within a few minutes.</p><button class="btn hot block" data-recheck="'+esc(id)+'">Check again</button>','pop')});
+}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-pay],[data-recheck]');if(!b)return;if(b.dataset.pay)pay(b);else{closeSheet();afterPay(b.dataset.recheck,true)}});
+
+/* The free trial or the plan is about to end: say so once a day. An app left open on the home screen asks again when it comes back to the front. */
 const TOLD='gymos-trial-told';
 function trialNotice(){
-  if(!ME||!ready||gated||document.hidden||!FREE[ME.access.status]||$('#scrim').classList.contains('on'))return;
+  if(!ME||!ready||gated||paying||document.hidden||!ME.access.ok||$('#scrim').classList.contains('on'))return;
   const end=new Date(ME.access.until),n=Math.ceil((end-Date.now())/864e5),day=ymd(new Date());
   if(n<1){ // it ended while the app was open: the account's answer brings up the plans screen
     if(Date.now()-(trialNotice.asked||0)>6e4){trialNotice.asked=Date.now();start()}
@@ -710,7 +741,7 @@ function trialNotice(){
   if(n>(ME.warnDays||0))return;
   try{if(localStorage.getItem(TOLD)===day)return;localStorage.setItem(TOLD,day)}catch(e){if(trialNotice.told)return;trialNotice.told=true}
   const when=ymd(end)===day?'today':ymd(end)===addDays(day,1)?'tomorrow':'on '+short(ymd(end));
-  openSheet(popTop(FREE[ME.access.status]+' ends '+when)+'<p class="sub" style="margin:0 4px 16px">After that the app locks until you have a plan.</p>'+planList()+(ME.billing?'':payNote())+'<button class="btn hot block" data-act="close">Got it</button>','pop');
+  openSheet(popTop((FREE[ME.access.status]||'Your plan')+' ends '+when)+'<p class="sub" style="margin:0 4px 16px">After that the app locks until you '+(FREE[ME.access.status]?'have a plan':'renew')+'.</p>'+planList()+payFoot()+'<button class="btn '+(ME.billing?'':'hot ')+'block" data-act="close">'+(ME.billing?'Not now':'Got it')+'</button>','pop');
 }
 document.addEventListener('visibilitychange',trialNotice);
 const IC={
@@ -872,7 +903,7 @@ document.addEventListener('click',e=>{
   if(t.dataset.field)editField(t.dataset.field);
   else editPlan(t.dataset.editplan==='new'?-1:Number(t.dataset.editplan));
 });
-function plansSheet(){openSheet('<h2 style="margin-bottom:14px">Plans</h2>'+planList()+(ME.billing?'':payNote())+'<button class="btn block" data-act="close">Close</button>')}
+function plansSheet(){openSheet('<h2 style="margin-bottom:14px">Plans</h2>'+(ME.access.ok?'<p class="sub" style="margin:-8px 0 14px">'+esc(myPlan())+', '+(FREE[ME.access.status]?'ends ':'paid until ')+esc(planUntil())+'</p>':'')+planList()+payFoot()+'<button class="btn block" data-act="close">Close</button>')}
 
 const GATE={
   setup:()=>`<h1>Set up GymOS</h1><p>We'll make a Google Sheet in your own Drive. Your members or clients are saved there and nowhere else.</p>
@@ -890,7 +921,7 @@ const GATE={
     <div class="actions"><button class="btn hot" data-go="retry">Try again</button><a class="btn" href="https://drive.google.com/drive/trash" target="_blank" rel="noopener">Open Drive bin</a><button class="btn" data-go="replace">Start a new sheet</button></div>`,
   plan_needed:()=>ME.access.status==='blocked'?`<h1>Your account is paused</h1><p>Contact us to open it again. Everything you saved is still in your Google Sheet.</p>
     <div class="actions"><a class="btn hot" href="/contact" target="_blank" rel="noopener">Contact us</a>${ME.sheetUrl?'<a class="btn" href="'+esc(ME.sheetUrl)+'" target="_blank" rel="noopener">Open my Google Sheet</a>':''}<button class="btn" data-go="logout">Sign out</button></div>`:`<h1>${({plan_ended:'Your plan has ended',free_ended:'Your free access has ended'})[ME.access.status]||'Your free trial has ended'}</h1><p>You need a plan to keep adding people and sending reminders.</p>
-    ${planList()}${ME.billing?'':payNote()}
+    ${planList()}${payFoot()}
     <div class="actions">${ME.sheetUrl?'<a class="btn" href="'+esc(ME.sheetUrl)+'" target="_blank" rel="noopener">Open my Google Sheet</a>':''}<button class="btn" data-go="logout">Sign out</button></div>`,
   error:m=>`<h1>Could not load GymOS</h1><p>${esc(m)}</p><button class="btn hot" data-go="retry">Try again</button>`,
 };
@@ -934,8 +965,7 @@ function createMySheet(replace){
 }
 /* Google's own file picker, loaded only when asked for. */
 function pickSheet(){
-  const load=()=>new Promise((res,rej)=>{if(window.gapi){res();return}const s=document.createElement('script');s.src='https://apis.google.com/js/api.js';s.onload=res;s.onerror=()=>rej(new Error('Could not open Google Drive. Try again.'));document.head.append(s)});
-  Promise.all([api('/api/picker-token',{}),load().then(()=>new Promise(r=>gapi.load('picker',r)))]).then(([token])=>{
+  Promise.all([api('/api/picker-token',{}),loadScript('https://apis.google.com/js/api.js',()=>window.gapi,'Could not open Google Drive. Try again.').then(()=>new Promise(r=>gapi.load('picker',r)))]).then(([token])=>{
     const view=new google.picker.DocsView(google.picker.ViewId.SPREADSHEETS).setMode(google.picker.DocsViewMode.LIST);
     new google.picker.PickerBuilder().addView(view).setOAuthToken(token).setDeveloperKey(ME.picker.key).setAppId(ME.picker.appId).setOrigin(location.origin)
       .setCallback(d=>{if(d.action===google.picker.Action.PICKED){toast('Checking your sheet…');api('/api/use-sheet',{id:d.docs[0].id}).then(start).catch(e=>gateError(e.message))}}).build().setVisible(true);
@@ -966,7 +996,8 @@ function start(){
   else if(!ready)skeleton();
   // Both at once; the account answer decides whether the members may be shown.
   const members=api('/api',{action:'getData',args:[]});members.catch(()=>{});
-  return api('/api/me').then(me=>{
+  const order=openOrder();
+  return (order?checkOrder(order).catch(()=>{}):Promise.resolve()).then(()=>api('/api/me')).then(me=>{
     ME=me;
     if(!me.access.ok)return gate('plan_needed');
     if(!me.googleOk)return gate('reconnect');
@@ -985,7 +1016,7 @@ if(MODE==='api'){
   document.addEventListener('visibilitychange',async()=>{
     if(document.hidden)return;
     const [a,b]=await Promise.all([mine,stamp()]);
-    if(a&&b&&a!==b&&!waiting&&!document.hidden&&!$('#scrim').classList.contains('on'))location.reload();
+    if(a&&b&&a!==b&&!waiting&&!paying&&!document.hidden&&!$('#scrim').classList.contains('on'))location.reload();
   });
 }
 start();

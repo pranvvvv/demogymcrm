@@ -5,6 +5,7 @@
  *   /admin          dashboard for the GymOS admin only (src/admin.js)
  *   /auth/google    sign in with Google and allow Sheets, in one step
  *   /api/*          account, sheet setup and gym actions
+ *   /api/razorpay   Razorpay tells us about payments (src/pay.js)
  *   /api/health     used after each deploy to decide whether to roll back
  *   cron            morning alerts, trial emails and WhatsApp test reminders
  * Settings are listed in SAAS-SETUP.md.
@@ -16,6 +17,7 @@ import { hourNow, today } from './gym.js';
 import { log, logError } from './log.js';
 import { PLANS, TRIAL_DAYS, TRIAL_WARN_DAYS, accessOf, plansFor } from './plans.js';
 import { openOffer } from './offer.js';
+import { canPay, newOrder, payMode, settle, webhook } from './pay.js';
 import { canEmail, sendEmail, trialEmail } from './report.js';
 import { dueReports, ensureAccount, getAccount, logUse, markTrialMail, saveError, signInWithGoogle, trialsToMail, updateGoogle } from './supabase.js';
 
@@ -107,6 +109,11 @@ async function api(request, env, url, note, ctx) {
   if (path === '/api/plans' && request.method === 'GET') return json({ ok: true, data: { plans: PLANS, trialDays: TRIAL_DAYS } });
   if (path === '/api/offer' && request.method === 'GET') return json({ ok: true, data: await openOffer(env) });
 
+  if (path === '/api/razorpay' && request.method === 'POST') { // signed by Razorpay, so it needs no sign-in
+    const status = await webhook(env, request, (user) => gymOf(env, user).refresh(user));
+    return json({ ok: status === 200 }, status);
+  }
+
   if (request.method !== 'GET') {
     // Only our own pages may change anything.
     if (request.headers.get('origin') !== url.origin) return fail('Not allowed', 403);
@@ -129,7 +136,7 @@ async function api(request, env, url, note, ctx) {
       googleOk: !!a.google.refresh_token_enc, sheetUrl: id ? 'https://docs.google.com/spreadsheets/d/' + id + '/edit' : null,
       access: accessOf(a.sub), plans: plansFor(a.kind), warnDays: TRIAL_WARN_DAYS,
       admin: isAdmin(env, a) || undefined,
-      billing: false, // turns on when Razorpay is connected
+      billing: canPay(env, a),
       picker: env.GOOGLE_API_KEY && env.GOOGLE_APP_ID ? { key: env.GOOGLE_API_KEY, appId: env.GOOGLE_APP_ID } : null,
     } });
   }
@@ -138,6 +145,20 @@ async function api(request, env, url, note, ctx) {
   const { body, refused } = await readBody(request);
   if (refused) return refused;
   const gym = gymOf(env, uid);
+  // Not through the gym's queue: that one is closed to owners whose plan has ended.
+  if (path === '/api/pay/order' || path === '/api/pay/check') {
+    try {
+      if (path === '/api/pay/order') return json({ ok: true, data: await newOrder(env, uid, body.plan) });
+      const paid = !!await settle(env, body.order, uid);
+      if (paid) await gym.refresh(uid);
+      return json({ ok: true, data: { paid } });
+    } catch (err) {
+      if (err instanceof AppError) return fail(err.message, 400);
+      logError('payment_failed', err);
+      ctx.waitUntil(saveError(env, 'payment', err, uid));
+      return fail('Could not reach the payment service. Please try again in a minute.', 502);
+    }
+  }
   const run = async (job, ...args) => {
     const out = await gym.run(uid, job, args);
     note.code = out.code;
@@ -224,7 +245,7 @@ async function trialMails(env, at) {
   if (!ready(env) || !env.APP_URL || !canEmail(env) || hour < 8 || hour >= 21) return;
   for (const t of await trialsToMail(env, TRIAL_WARN_DAYS, 20)) {
     try {
-      await sendEmail(env, t.profiles.email, trialEmail(t.mail, t.profiles, t.trial_ends_at, env.APP_URL.replace(/\/$/, '')), `trial-${t.mail}-${t.user_id}`);
+      await sendEmail(env, t.profiles.email, trialEmail(t.mail, t.profiles, t.trial_ends_at, env.APP_URL.replace(/\/$/, ''), payMode(env) === 'live'), `trial-${t.mail}-${t.user_id}`);
       await markTrialMail(env, t.user_id, t.mail);
       log('trial_email_sent', { mail: t.mail });
     } catch (err) { logError('trial_email_failed', err); await saveError(env, 'trial email', err, t.user_id); } // tried again in ten minutes
