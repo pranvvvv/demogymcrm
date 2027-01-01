@@ -8,6 +8,7 @@ import { isAdmin } from './admin.js';
 import { AppError } from './google.js';
 import { log, logError } from './log.js';
 import { accessOf, plansFor } from './plans.js';
+import { readText } from './read-text.js';
 import { addPayment, getAccount, saveError } from './supabase.js';
 
 /** '' when off, 'test' with Razorpay's test keys, 'live' with real ones. Live also needs the webhook, or a closed browser could lose a payment. */
@@ -83,7 +84,8 @@ async function signed(secret, text, signature) {
 /** Razorpay calling us. Answers the HTTP status: anything but 200 makes Razorpay try again for a day. `opened` runs after a plan opens. */
 export async function webhook(env, request, opened) {
   if (!payMode(env) || !env.RAZORPAY_WEBHOOK_SECRET) return 404;
-  const text = await request.text();
+  const text = await readText(request, 200_000);
+  if (text === null) return 413;
   if (!await signed(env.RAZORPAY_WEBHOOK_SECRET, text, request.headers.get('x-razorpay-signature') || '')) return 400;
   const { payload = {} } = JSON.parse(text);
   const orderId = payload.payment?.entity?.order_id || payload.order?.entity?.id;

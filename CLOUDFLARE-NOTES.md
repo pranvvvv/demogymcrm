@@ -1,15 +1,11 @@
-# GymOS: everything you need for the Cloudflare app
+# The original single-gym version (retired)
+
+GymOS no longer uses any of this. Its web app had no sign-in, so anyone with the address could read and change members.
+Do not deploy it with real members, and never write a deployment address here: this repo is public.
 
 ## 1. Live backend (Google Apps Script)
-- Web app URL: https://script.google.com/macros/s/AKfycbxEidxPvLvBjPA6jQgpiLnh-7npai1BQI5zoTEaI5Tftu8HDI8e8JPT0w5Q9da8ZP2t/exec
-- Deployment ID: AKfycbxEidxPvLvBjPA6jQgpiLnh-7npai1BQI5zoTEaI5Tftu8HDI8e8JPT0w5Q9da8ZP2t
 - Data lives in the Google Sheet "demogymcrm" (tabs: Clients, Settings, Plans).
 - Daily report: time trigger runs `sendDailyReport` every day at the "Daily report hour" (IST).
-
-**Status checked 16 Dec 2026, 8:42 PM IST:** opening the URL while signed out goes to the Google sign-in page.
-Cloudflare can't call it until this is fixed:
-Deploy > Manage deployments > Edit (pencil) > Who has access: **Anyone** (not "Anyone with Google account") > Version: New version > Deploy.
-Test: `curl -L "<URL>?api=getData"` must return JSON, not a sign-in page.
 
 After pasting a new Code.gs: Deploy > Manage deployments > Edit > Version: **New version** > Deploy. The URL and ID stay the same.
 
@@ -48,8 +44,8 @@ getData shape:
  "today":"2026-12-16"}
 ```
 
-### API key (recommended)
-Without a key, anyone who finds the URL can read and change members. In the **Settings** tab add a new row:
+### API key (required)
+Without a key every call is refused. The key does not protect the web page itself, which still opens for anyone with the address. In the **Settings** tab add a new row:
 A: `API key`, B: a long random secret. From then on every call must send `key`.
 Keep the key in a Cloudflare Worker secret, never in browser code.
 

@@ -195,6 +195,23 @@ test('the database gives the launch offer to the first new accounts, once each',
   await db.close();
 });
 
+test('new tables and functions start closed to the public keys', async () => {
+  const db = new PGlite();
+  await db.exec(`create role anon; create role authenticated; create role service_role; create schema auth;
+    create table auth.users (id uuid primary key, last_sign_in_at timestamptz);
+    alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
+    alter default privileges in schema public grant execute on functions to anon, authenticated, service_role;
+    create function public.rls_auto_enable() returns void language sql as 'select';`); // as Supabase sets a project up
+  for (const file of readdirSync('supabase/migrations').sort()) await db.exec(readFileSync('supabase/migrations/' + file, 'utf8'));
+  await db.exec("create table later (id int); create function later_fn() returns int language sql as 'select 1';");
+  const may = async (role) => (await db.query(`select has_table_privilege($1, 'later', 'select') as t, has_function_privilege($1, 'later_fn()', 'execute') as f, has_function_privilege($1, 'rls_auto_enable()', 'execute') as h,
+    (select bool_or(has_table_privilege($1, c.oid, 'select')) from pg_class c where relnamespace = 'public'::regnamespace and relkind = 'r' and relname <> 'later') as any_old`, [role])).rows[0];
+  for (const role of ['anon', 'authenticated']) assert.deepEqual(await may(role), { t: false, f: false, h: false, any_old: false }, role);
+  const app = await may('service_role');
+  assert.deepEqual([app.t, app.f, app.any_old], [true, true, true]);
+  await db.close();
+});
+
 test('the database functions: payments, use, totals and who may call them', async () => {
   const db = new PGlite(), one = async (sql, args) => Object.values((await db.query(sql, args)).rows[0])[0];
   await db.exec(`create role anon; create role authenticated; create role service_role; create schema auth;

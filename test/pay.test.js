@@ -76,6 +76,18 @@ test('the webhook opens the plan when the app was closed, and only Razorpay can 
   assert.ok(f.rpc.some(([n, a]) => n === 'log_error' && /no longer exists/.test(a.p_message)));
 });
 
+test('a huge upload is refused before it is read', async () => {
+  await open(LIVE);
+  const cookie = await gym(), big = 'x'.repeat(300_000);
+  assert.equal((await mf.dispatchFetch(ORIGIN + '/api/razorpay', { method: 'POST', body: big })).status, 413);
+  assert.equal((await post('/api/setup', cookie, { gym: big })).status, 413);
+  const chunks = new ReadableStream({ start(c) { for (let i = 0; i < 30; i++) c.enqueue(new TextEncoder().encode(big.slice(0, 10_000))); c.close(); } }); // no length given
+  assert.equal((await mf.dispatchFetch(ORIGIN + '/api/razorpay', { method: 'POST', body: chunks, duplex: 'half' })).status, 413);
+  const res = await get('/api/health');
+  assert.match(res.headers.get('content-security-policy'), /default-src 'none'/);
+  assert.equal(res.headers.get('x-frame-options'), 'DENY');
+});
+
 test('with test keys only the admin can pay, and live keys wait for the webhook', async () => {
   await open({ ...LIVE, RAZORPAY_KEY_ID: 'rzp_test_k' });
   const owner = await gym();

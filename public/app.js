@@ -211,8 +211,8 @@ V.home=()=>{
     </section>
     <section class="card"><h2>Today's report <small>for the owner</small></h2>
       <div class="kpis" style="margin-top:0">
-        <div class="kpi"><b data-pre="${esc(cur())}" data-n="${s.due}">${cur()}${money(s.due)}</b><span>Payment pending</span></div>
-        <div class="kpi"><b data-pre="${esc(cur())}" data-n="${s.collected}">${cur()}${money(s.collected)}</b><span>Collected this month</span></div>
+        <div class="kpi"><b data-pre="${esc(cur())}" data-n="${s.due}">${esc(cur())}${money(s.due)}</b><span>Payment pending</span></div>
+        <div class="kpi"><b data-pre="${esc(cur())}" data-n="${s.collected}">${esc(cur())}${money(s.collected)}</b><span>Collected this month</span></div>
       </div>
       <div class="actions" style="margin-top:12px">
         ${s.pending.length?'<button class="btn hot" data-act="collect">Collect payments</button>':''}
@@ -253,7 +253,7 @@ function addCard(){
       <label class="cell" for="f-name"><span>Name</span><input id="f-name" name="name" required autocomplete="off" autocapitalize="words" enterkeyhint="next" placeholder="Rahul Verma" value="${esc(d?d.name:c?c.name:'')}"></label>
       <label class="cell" for="f-phone"><span>WhatsApp</span><i>+${esc(S.settings.cc||'91')}</i><input id="f-phone" name="phone" type="tel" inputmode="numeric" maxlength="20" required placeholder="${inIndia()?'10-digit mobile':'Mobile number'}" value="${esc(ph)}"></label>
     </div>
-    <div class="mini-plans" role="group" aria-label="Plan" style="--c:${Math.min(4,plans.length||1)}">${plans.map(p=>'<button type="button" data-plan="'+esc(p.name)+'" aria-pressed="'+(p.name===form.plan)+'"><b>'+esc(p.name)+'</b><span>'+cur()+money(p.price)+'</span></button>').join('')}</div>
+    <div class="mini-plans" role="group" aria-label="Plan" style="--c:${Math.min(4,plans.length||1)}">${plans.map(p=>'<button type="button" data-plan="'+esc(p.name)+'" aria-pressed="'+(p.name===form.plan)+'"><b>'+esc(p.name)+'</b><span>'+esc(cur())+money(p.price)+'</span></button>').join('')}</div>
     ${isT()?T.form.fields(c,form):''}
     <div class="group half">
       <label class="cell up" for="f-start"><span>Starts</span><input id="f-start" name="start" type="date" required value="${esc(form.start)}"></label>
@@ -292,7 +292,7 @@ V.reminders=()=>{
   ${alertCard()}
   <div class="grid" style="margin-top:0">
   <section class="card"><h2>Ending in ${rd()} days <small>${s.soon.length}</small></h2><div class="list">${s.soon.map(c=>remRow(c,'soon','Remind')).join('')||nobodyDue()}</div></section>
-  <section class="card"><h2>Payment pending <small>${cur()}${money(s.due)}</small></h2><div class="list">${paged('pending',s.pending,c=>remRow(c,'pay','Ask'))||'<p class="empty">Everyone has paid.</p>'}</div></section>
+  <section class="card"><h2>Payment pending <small>${esc(cur())}${money(s.due)}</small></h2><div class="list">${paged('pending',s.pending,c=>remRow(c,'pay','Ask'))||'<p class="empty">Everyone has paid.</p>'}</div></section>
   <section class="card"><h2>Expired, last 30 days <small>${recent.length}</small></h2><div class="list">${paged('expired',recent,c=>remRow(c,'expired','Win back'))||'<p class="empty">No recent expiries.</p>'}</div></section>
   </div>`;
 };
@@ -302,7 +302,7 @@ V.report=()=>{
   <div class="grid two" style="margin-top:0">
     <section class="card"><h2>Members <small>${s.cs.length} total</small></h2>
       <div class="bars">${B.map(b=>'<div class="bar"><span>'+b[0]+'</span><div><i style="width:'+(b[1]/tot*100).toFixed(1)+'%;--c:'+b[2]+'"></i></div><b>'+b[1]+'</b></div>').join('')}</div>
-      <div class="kpis"><div class="kpi"><b data-pre="${esc(cur())}" data-n="${s.due}">${cur()}${money(s.due)}</b><span>Payment pending</span></div><div class="kpi"><b data-pre="${esc(cur())}" data-n="${s.collected}">${cur()}${money(s.collected)}</b><span>Collected this month</span></div>
+      <div class="kpis"><div class="kpi"><b data-pre="${esc(cur())}" data-n="${s.due}">${esc(cur())}${money(s.due)}</b><span>Payment pending</span></div><div class="kpi"><b data-pre="${esc(cur())}" data-n="${s.collected}">${esc(cur())}${money(s.collected)}</b><span>Collected this month</span></div>
       <div class="kpi"><b>${s.joined}</b><span>New this month</span></div><div class="kpi"><b>${s.soon.length}</b><span>Reminders due</span></div></div>
     </section>
     <section class="card"><h2>Message to owner</h2>
@@ -394,7 +394,7 @@ function member(id,justPaid){
 function renew(id){
   const c=info(S.clients.find(x=>x.id===id));let plan=(S.plans.find(p=>p.name===c.plan)||S.plans[0]).name,pay='Paid';const nx=addDays(c.expiry,1);const st=nx>tdy()&&!(isT()&&c.total)?nx:tdy();
   openSheet(`<h2>Renew ${esc(first(c.name))}'s plan</h2><p class="sub" style="margin-top:6px">Current plan ends ${esc(nice(c.expiry))}.</p>
-    <div class="plans" style="margin:12px 0">${S.plans.map(p=>'<button type="button" class="plan" data-rplan="'+esc(p.name)+'"><b>'+esc(p.name)+'</b><span>'+cur()+money(p.price)+'</span></button>').join('')}</div>
+    <div class="plans" style="margin:12px 0">${S.plans.map(p=>'<button type="button" class="plan" data-rplan="'+esc(p.name)+'"><b>'+esc(p.name)+'</b><span>'+esc(cur())+money(p.price)+'</span></button>').join('')}</div>
     ${isT()?T.carryLine(c):''}<label for="r-start">New period starts<input class="in" id="r-start" type="date" value="${esc(st)}"></label>
     <div class="seg" style="margin:12px 0"><button type="button" class="paid" data-rpay="Paid">Paid</button><button type="button" class="pend" data-rpay="Pending">Not paid yet</button></div>
     <div class="summary" id="r-sum"></div>
