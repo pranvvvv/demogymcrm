@@ -2,13 +2,17 @@
  * One Gym object per owner. It runs that owner's actions one at a time (as the Apps Script lock did),
  * so two phones saving together cannot overwrite each other.
  * Kept in memory only, to save trips: the account, a short-lived Google access key and the sheet's tab list.
- * Kept in storage: IDs of recent saves, and which phones want the morning alert. Never any member data.
+ * Kept in storage: IDs of recent saves, which phones want the morning alert, and the serial numbers of the gym's machines. Never any member data.
+ * A fingerprint machine has an object of its own in the same namespace, named 'machine:' and its serial number. It only knows whose machine it is.
+ * (One class for both, because a new class would stop Cloudflare from rolling back to the version before it.)
  */
 import { DurableObject } from 'cloudflare:workers';
+import { addVisits, attendance, linkNumber } from './attendance.js';
 import { AppError, createSheet, refreshAccess } from './google.js';
 import { country } from '../public/countries.js';
 import { checkExistingSheet, cleanPhone, newSheetDoc, today } from './gym.js';
 import { log, logError } from './log.js';
+import { cleanSerial, cleanZone, machineOf, wallClock } from './machine.js';
 import { accessOf } from './plans.js';
 import { checkEndpoint, newPushKeys, sendPush } from './push.js';
 import { nice } from './report.js';
@@ -19,7 +23,7 @@ import { sendReminder, testNumbers } from './whatsapp.js';
 
 const ACTIONS = ['saveClient', 'markPaid', 'renewClient', 'deleteClient', 'markReminded', 'saveSettings', 'savePlans',
   'saveSession', 'saveProgress', 'deleteProgress']; // the last three are for trainers only
-const ACCOUNT_MS = 60_000, TABS_MS = 600_000, KEEP_IDS = 300, MAX_PHONES = 10;
+const ACCOUNT_MS = 60_000, TABS_MS = 600_000, KEEP_IDS = 300, MAX_PHONES = 10, MAX_MACHINES = 5;
 
 export class Gym extends DurableObject {
   queue = Promise.resolve();
@@ -58,7 +62,11 @@ export class Gym extends DurableObject {
   /** Opening the app or signing in always looks at the account afresh. */
   async refresh(userId) { this.known = null; return this.account(userId); }
   /** The account was deleted: nothing of it stays here. */
-  async forget() { this.known = this.key = this.tabs = null; await this.ctx.storage.deleteAll(); }
+  async forget() {
+    for (const m of await this.machines()) await machineOf(this.env, m.serial).machineFree(m.uid);
+    this.known = this.key = this.tabs = null;
+    await this.ctx.storage.deleteAll();
+  }
 
   async token({ id, google }) {
     const sealed = google.refresh_token_enc;
@@ -159,6 +167,81 @@ export class Gym extends DurableObject {
 
   /** Short-lived key for Google's own file picker. It only reaches files this app made or was given. */
   async pickerToken(account) { return this.token(account); }
+
+  /* ---------------- check-ins from the gym's machine ---------------- */
+  async machines() { return await this.ctx.storage.get('machines') || []; }
+  /** From the machine, through the same queue as the owner's own saves. */
+  async arrive(account, serial, marks) {
+    const m = (await this.machines()).find((x) => x.serial === serial);
+    if (!m) throw new AppError('This machine was disconnected.');
+    const sheet = await this.sheet(account), count = await addVisits(sheet, marks, m.name);
+    if (this.tabs) this.tabs.info = sheet.info;
+    return count;
+  }
+  /** From the app. 'status' never opens the sheet, so the app can ask for it every few seconds while a machine is being set up. */
+  async attendance(account, job, { serial, name, zone, number, member } = {}) {
+    if (!account.google.spreadsheet_id) throw new AppError('Set up your Google Sheet first.', 'setup');
+    let list = await this.machines();
+    serial = cleanSerial(serial);
+    if (job === 'add') {
+      if (!serial) throw new AppError('Please check the serial number. It has only letters and numbers, without spaces.');
+      if (!list.some((m) => m.serial === serial)) {
+        if (list.length >= MAX_MACHINES) throw new AppError(`You can connect up to ${MAX_MACHINES} machines.`);
+        zone = cleanZone(zone);
+        if (!await machineOf(this.env, serial).machineClaim({ uid: account.id, zone, since: wallClock(zone).slice(0, 10) })) throw new AppError('This machine is already connected to another GymOS account. Check the serial number. If it is right, contact us.');
+        list = [...list, { serial, uid: account.id, zone, name: String(name || '').trim().slice(0, 40) || 'Machine ' + (list.length + 1) }];
+        await this.ctx.storage.put('machines', list);
+      }
+    } else if (job === 'remove') {
+      if (list.some((m) => m.serial === serial)) {
+        await machineOf(this.env, serial).machineFree(account.id);
+        list = list.filter((m) => m.serial !== serial);
+        await this.ctx.storage.put('machines', list);
+      }
+    } else if (job === 'link') {
+      const sheet = await this.sheet(account);
+      await linkNumber(sheet, number, member);
+      if (this.tabs) this.tabs.info = sheet.info;
+    } else if (job !== 'list' && job !== 'status') throw new AppError('Unknown action');
+    const machines = await Promise.all(list.map(async (m) => {
+      const s = await machineOf(this.env, m.serial).machineStatus(account.id) || {};
+      return { serial: m.serial, name: m.name, seen: s.seen || 0, touched: s.touched || 0, odd: s.odd || '' };
+    }));
+    const day = wallClock(list.length ? list[0].zone : cleanZone()).slice(0, 10);
+    if (job === 'status' || !list.length) return { machines, today: day };
+    const sheet = await this.sheet(account), data = await attendance(sheet, day);
+    if (this.tabs) this.tabs.info = sheet.info;
+    return { machines, today: day, ...data };
+  }
+
+  /* ---------------- only in an object named after a machine ---------------- */
+  machine = null; // { uid, zone, since, seen, touched, odd }
+  async whose() { return this.machine || (this.machine = await this.ctx.storage.get('machine') || null); }
+  async machineSave(patch) { this.machine = { ...this.machine, ...patch }; await this.ctx.storage.put('machine', this.machine); }
+  /** False when it belongs to somebody else. */
+  async machineClaim({ uid, zone, since }) {
+    const m = await this.whose();
+    if (m && m.uid !== uid) return false;
+    this.machine = null;
+    await this.machineSave({ uid, zone, since, seen: 0, touched: 0, odd: '' });
+    return true;
+  }
+  async machineFree(uid) {
+    const m = await this.whose();
+    if (!m || m.uid !== uid) return;
+    this.machine = null;
+    await this.ctx.storage.deleteAll();
+  }
+  /** The machine called. Null when nobody added it. */
+  async machineSeen() {
+    const m = await this.whose();
+    if (m && Date.now() - m.seen > 50_000) await this.machineSave({ seen: Date.now() });
+    return this.machine;
+  }
+  async machineTouched() { if (await this.whose()) await this.machineSave({ touched: Date.now(), odd: '' }); }
+  /** The last check-in had a date from before the machine was added, or one still to come: its past, or a clock that is wrong. */
+  async machineOdd(odd) { const m = await this.whose(); if (m && m.odd !== odd) await this.machineSave({ odd }); }
+  async machineStatus(uid) { const m = await this.whose(); return m && m.uid === uid ? m : null; }
 
   /* ---------------- morning alert on the owner's phone ---------------- */
   async pushKey() {

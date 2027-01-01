@@ -9,6 +9,7 @@ const run = (cmd, ...args) => spawnSync(cmd, args, { stdio: 'inherit' }).status 
 const CHECKS = [
   ['/', 200, 'GymOS'], ['/app', 200, 'app.js'], ['/app.js', 200, 'getData'], ['/api/health', 200, '"ok":true'],
   ['/api/me', 401, 'signed_out'], // the sign-in lock must be on
+  ['/iclock/getrequest?SN=HEALTHCHECK', 403, 'not added'], // machines are heard, strangers are refused
 ];
 async function broken() {
   for (const [path, status, text] of CHECKS) {

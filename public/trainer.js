@@ -48,6 +48,7 @@ const standText=c=>c.total?(c.left>0?`*${sessionsText(c.left)} left*, valid till
 const MSG={
   soon:c=>hi(c)+(c.total&&c.left<=(set().lowSessions||2)?`You have *${sessionsText(c.left)} left* in your *${c.plan}* pack.`:`Your *${c.plan}* plan ends *${x.when(c.days)}* (${nice(c.expiry)}).${c.total?` You still have *${sessionsText(c.left)}* to use.`:''}`)+`\n\nShall I renew it, so your ${c.week.length?`*${slotText(c).replace(' · ',', ')}* slot stays yours`:'training goes on without a break'}? Just reply here. 💪`+sign(),
   expired:c=>hi(c)+(c.days<0?`Your *${c.plan}* plan ended on *${nice(c.expiry)}*.`:`You have finished all *${c.total} sessions* of your pack. Well done!`)+(c.total&&c.left<0?` We have done *${sessionsText(-c.left)}* beyond it.`:'')+`\n\nReply here to start your next pack. 💪`+sign(),
+  came:c=>MSG.expired(c),
   pay:c=>hi(c)+`A payment of *${cur()}${money(c.amount)}* for your *${c.plan}* plan is pending.\n\nPlease pay when you can, or reply here for the payment details. Thank you!`+sign(),
   welcome:c=>`Welcome, ${first(c.name)}! 🎉\n\nYour training plan: *${c.plan}*${c.total?`, ${sessionsText(c.total)}`:''}\n${c.week.length?`Days: *${slotText(c).replace(' · ',', ')}*\n`:''}Valid: ${nice(c.start)} to ${nice(c.expiry)}\nPayment: ${cur()}${money(c.amount)} ${c.payment==='Paid'?'received':'pending'}\n\nI will send you the count after sessions, so we both always know how many are left.${rule()?' '+rule():''}`+sign(),
   /* One session. */
@@ -184,7 +185,8 @@ V.home=()=>{
       ${m.pending.length?'<div class="actions" style="margin-top:12px"><button class="btn hot" data-act="collect">Collect payments</button></div>':''}
     </section>
     </div>
-  </div>`;
+  </div>
+  ${x.homeCard()}`;
 };
 V.schedule=()=>{
   const monday=plusDays(day,-WEEK.indexOf(weekday(day))),week=slots(monday,plusDays(monday,6)).filter(s=>s.status!=='Cancelled'),list=slots(day,day),t=tdy();
@@ -249,7 +251,7 @@ function member(id,justPaid){
   openSheet(`<div style="display:flex;gap:12px;align-items:center"><span class="av ${c.st}" style="width:52px;height:52px;font-size:18px">${esc(initials(c.name))}</span>
     <div class="who"><h2 style="font-size:24px">${esc(c.name)}</h2><span>${esc(fmtPhone(c.phone))}</span></div>${x.payPill(c).replace('p-paid',justPaid?'p-paid stamp':'p-paid')}</div>
     ${quick(c)}${punch(c)}
-    <dl class="dl"><dt>Plan</dt><dd>${esc(c.plan)}</dd><dt>Trains</dt><dd>${esc(slotText(c))}</dd><dt>Valid till</dt><dd>${esc(nice(c.expiry))}</dd><dt>Amount</dt><dd>${esc(cur()+money(c.amount))}</dd>${c.paidOn?'<dt>Paid on</dt><dd>'+esc(nice(c.paidOn))+'</dd>':''}${c.reminded?'<dt>Last reminder</dt><dd>'+esc(nice(c.reminded))+'</dd>':''}${note?'<dt>Remember</dt><dd>'+esc(note)+'</dd>':''}</dl>
+    <dl class="dl"><dt>Plan</dt><dd>${esc(c.plan)}</dd><dt>Trains</dt><dd>${esc(slotText(c))}</dd><dt>Valid till</dt><dd>${esc(nice(c.expiry))}</dd><dt>Amount</dt><dd>${esc(cur()+money(c.amount))}</dd>${c.paidOn?'<dt>Paid on</dt><dd>'+esc(nice(c.paidOn))+'</dd>':''}${c.reminded?'<dt>Last reminder</dt><dd>'+esc(nice(c.reminded))+'</dd>':''}${x.memberLines(c)}${note?'<dt>Remember</dt><dd>'+esc(note)+'</dd>':''}</dl>
     <div class="sact">
       ${c.st!=='active'||!paid?'<div class="full">'+waBtn(c,k,k==='pay'?'Send payment reminder':'Send renewal reminder',false).replace('class="btn wa','class="btn wa block')+'</div>':''}
       ${paid?'':'<button class="btn ink" data-act="paid" data-id="'+i+'">Mark as paid</button>'}
@@ -331,7 +333,7 @@ document.addEventListener('click',e=>{
 
 const icon=p=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'+p+'</svg>';
 return{info,left,toRemind,rank,MSG,V,member,form,carryLine,slotText,wa,
-  titles:{home:'Today',members:'Clients',schedule:'Schedule',reminders:'Reminders',report:'Report',settings:'Settings'},
+  titles:{home:'Today',members:'Clients',schedule:'Schedule',reminders:'Reminders',report:'Report',settings:'Settings',attendance:'Attendance',connect:'Connect machine'},
   /* The bottom bar: the schedule takes the place of the report, which is on Home and in the menu. */
   tab:icon('<rect x="3.5" y="5" width="17" height="15.500" rx="2.500"/><path d="M3.500 10h17M8 3v4M16 3v4"/>')+'Schedule',
   openToday(){day=tdy()}};
