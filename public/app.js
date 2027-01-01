@@ -1,4 +1,5 @@
 import{trainerApp,trainerDemo}from'/trainer.js';
+import{attendanceApp}from'/attendance.js';
 import{COUNTRIES,country,countryOfSheet,fullPhone,localPhone,showPhone}from'/countries.js';
 const WA_ICON='<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 0 0-8.66 15l-1.3 4.76 4.88-1.28A10 10 0 1 0 12 2zm0 1.8a8.2 8.2 0 1 1-4.2 15.25l-.3-.18-2.9.76.78-2.83-.2-.31A8.2 8.2 0 0 1 12 3.8zm-3.2 4.3c-.2 0-.5.07-.77.36-.26.29-1 .98-1 2.4s1.03 2.78 1.17 2.97c.14.2 2 3.07 4.87 4.3 2.4 1.03 2.88.82 3.4.77.52-.05 1.68-.69 1.92-1.35.24-.66.24-1.23.17-1.35-.07-.12-.26-.19-.55-.33-.29-.15-1.68-.83-1.94-.92-.26-.1-.45-.15-.64.14-.19.29-.74.92-.9 1.11-.17.2-.34.22-.62.07-.29-.14-1.2-.44-2.3-1.42-.85-.76-1.42-1.7-1.59-1.98-.17-.29-.02-.44.12-.59.13-.13.29-.34.43-.5.15-.17.2-.29.29-.48.1-.2.05-.36-.02-.5-.07-.15-.63-1.55-.88-2.12-.22-.53-.45-.46-.62-.47h-.53z"/></svg>';
 const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
@@ -114,6 +115,7 @@ const payPill=c=>c.payment==='Paid'?'<span class="pill p-paid">Paid</span>':'<sp
 const MSG={
   soon:c=>`Hi ${first(c.name)},\n\nThis is a friendly reminder from *${G()}*. Your *${c.plan}* membership ends *${when(c.days)}* (${nice(c.expiry)}).\n\nRenew before it ends to keep your training going without a break. Just reply to this message or visit the front desk.\n\nSee you at the gym! 💪`,
   expired:c=>`Hi ${first(c.name)},\n\nYour *${c.plan}* membership at *${G()}* ended on *${nice(c.expiry)}*.\n\nWe miss you at the gym! Reply to this message to renew today and get back on track. 💪`,
+  came:c=>`Hi ${first(c.name)},\n\nGood to see you at *${G()}*! Your *${c.plan}* membership ended on *${nice(c.expiry)}*.\n\nPlease renew it at the front desk, or just reply here. 💪`,
   pay:c=>`Hi ${first(c.name)},\n\nA payment of *${cur()}${money(c.amount)}* for your *${c.plan}* membership at *${G()}* is pending.\n\nPlease clear it at the front desk or reply here for payment details. Thank you!`,
   welcome:c=>`Welcome to *${G()}*, ${first(c.name)}! 🎉\n\nYour *${c.plan}* membership is active from *${nice(c.start)}* to *${nice(c.expiry)}*.\nPayment: ${c.payment==='Paid'?'received ('+cur()+money(c.amount)+')':'pending ('+cur()+money(c.amount)+')'}\n\nWe'll remind you here before your plan ends. Let's get started! 💪`
 };
@@ -220,6 +222,7 @@ V.home=()=>{
       </div>
     </section>
   </div>
+  ${AT.homeCard()}
   <section class="card" style="margin-top:16px"><h2>Recently added <small><a href="#members">See all</a></small></h2>
     <div class="mgrid">${s.cs.slice().sort((a,b)=>String(b.created).localeCompare(String(a.created))).slice(0,4).map(c=>row(c)).join('')||'<p class="empty">No members yet. Tap + to add your first one.</p>'}</div>
   </section>`;
@@ -382,7 +385,7 @@ function member(id,justPaid){
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:12px">${stPill(c)}${justPaid?payPill(c).replace('p-paid','p-paid stamp'):payPill(c)}</div>
     ${quick(c)}${ranFor(c)}
     <dl class="dl"><dt>Plan</dt><dd>${esc(c.plan)}</dd>
-    <dt>Amount</dt><dd>${esc(cur()+money(c.amount))}</dd>${c.paidOn?'<dt>Paid on</dt><dd>'+esc(nice(c.paidOn))+'</dd>':''}${c.reminded?'<dt>Last reminder</dt><dd>'+esc(nice(c.reminded))+'</dd>':''}${c.notes?'<dt>Notes</dt><dd>'+esc(c.notes)+'</dd>':''}</dl>
+    <dt>Amount</dt><dd>${esc(cur()+money(c.amount))}</dd>${c.paidOn?'<dt>Paid on</dt><dd>'+esc(nice(c.paidOn))+'</dd>':''}${c.reminded?'<dt>Last reminder</dt><dd>'+esc(nice(c.reminded))+'</dd>':''}${AT.memberLines(c)}${c.notes?'<dt>Notes</dt><dd>'+esc(c.notes)+'</dd>':''}</dl>
     <div class="sact">
       ${calm?'':'<div class="full">'+waBtn(c,k,k==='expired'?'Send win-back message':k==='pay'?'Send payment reminder':'Send renewal reminder',false).replace('class="btn wa','class="btn wa block')+'</div>'}
       ${c.payment!=='Paid'?'<button class="btn ink" data-act="paid" data-id="'+esc(c.id)+'">Mark as paid</button>':''}
@@ -425,10 +428,11 @@ function render(){
   $('#view').innerHTML=pages()[v]();
   if(v==='members')slidePill(false);
   if(v==='home')holdPlate();
+  AT.shown(v);
   roll();
 }
 const titles=()=>isT()?T.titles:TITLE;
-const TITLE={home:'Home',members:'Members',reminders:'Reminders',report:'Daily report',settings:'Settings'};
+const TITLE={home:'Home',members:'Members',reminders:'Reminders',report:'Daily report',settings:'Settings',attendance:'Attendance',connect:'Connect machine'};
 /* The dark pill behind the chosen filter. */
 function slidePill(move){
   const on=document.querySelector('.chip[aria-pressed=true]'),pill=$('.ink-pill');if(!on||!pill)return;
@@ -485,6 +489,7 @@ function refresh(){
   document.body.classList.remove('roll');$('#view').classList.remove('enter');
   const v=view();
   const q=$('#q');
+  if(v==='connect'){chrome(v);return} // the steps redraw their own live part
   if(q&&document.activeElement===q){chrome(v);$('#mlist').innerHTML=memberList();return}
   render();
 }
@@ -746,6 +751,7 @@ function trialNotice(){
 document.addEventListener('visibilitychange',trialNotice);
 const IC={
   home:'<path d="M4 10.5l8-6.5 8 6.5V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z"/>',
+  finger:'<path d="M5.5 8.2a7.8 7.8 0 0 1 13 0M4.6 14.5c.5-1 .7-2 .7-3M19.4 15.5c.3-1.4.4-2.8.3-4.2M8.6 19.2c1.2-2.2 1.7-4.6 1.6-7.2a1.8 1.8 0 0 1 3.6 0c.1 3-.4 5.700-1.600 8.300M7.400 16.300c.5-1.400.7-2.900.7-4.400a3.900 3.900 0 0 1 7.800 0c.1 2.400-.1 4.600-.7 6.700"/>',
   gear:'<path d="M4 7h9M17.5 7H20M4 17h2.5M11 17h9"/><circle cx="15.2" cy="7" r="2.2"/><circle cx="8.8" cy="17" r="2.2"/>',
   sheet:'<rect x="4.5" y="4" width="15" height="16" rx="2"/><path d="M4.5 9.5h15M4.5 14.8h15M10 9.5V20"/>',
   card:'<rect x="3.5" y="5.5" width="17" height="13" rx="2"/><path d="M3.5 10h17"/>',
@@ -765,7 +771,7 @@ function sidePanel(){
   const top='<div class="side-top"><div><h2>'+esc(name)+'</h2><p>'+esc(ME?ME.email:ownerName())+'</p></div><span class="acts">'+FLIP+CROSS+'</span></div>';
   const go=(attr,n,label,value='')=>'<a class="go" '+attr+'>'+icon(n)+'<span>'+label+'</span>'+(value?'<em>'+esc(value)+'</em>':'')+'</a>';
   const page=(v,n,label)=>go('href="#'+v+'" data-act="close"'+(at===v?' aria-current="page"':''),n,label);
-  openSheet(top+'<div class="menu">'+(gated?'':page('home','home','Dashboard')+(isT()?page('report','chart','Report'):'')+page('settings','gear','Settings'))+
+  openSheet(top+'<div class="menu">'+(gated?'':page('home','home','Dashboard')+page('attendance','finger','Attendance')+(isT()?page('report','chart','Report'):'')+page('settings','gear','Settings'))+
     (ME&&ME.sheetUrl?go('href="#" data-go="plans"','card','GymOS plan',myPlan())+(ME.sheetUrl?go('href="'+esc(ME.sheetUrl)+'" target="_blank" rel="noopener"','sheet','Google Sheet'):''):'')+
     (ME&&ME.admin?go('href="/admin"','chart','Admin dashboard'):'')+go('href="/contact" target="_blank" rel="noopener"','help','Help')+'</div><div class="menu end">'+
     (ME?go('href="#" data-go="logout"','out','Sign out'):go('href="/auth/google"','out','Continue with Google'))+'</div>','side');
@@ -808,6 +814,7 @@ function settingsList(){
     group('Plans and prices',[...S.plans.map((p,i)=>setLine('data-editplan="'+i+'"',p.name,cur()+money(p.price),inPlan(p)+daysMonths(p.months)+', '+people(onPlan(p.name)))),
       ...(S.plans.length<12?['<button class="set add-plan" type="button" data-editplan="new"><span>Add a plan</span></button>']:[])])+
     group('Reminders',[...['remindDays',...(isT()?['lowSessions','cancelHours']:[]),'reportHour'].map(fieldLine),sw],why)+
+    group('Biometric machine',[setLine('href="#attendance"',AT.has()?'Attendance and machines':'Connect a machine','','Fingerprint or face check-ins','a')])+
     (ME?group('Account',['<div class="set plain"><span>Google account</span><b>'+esc(ME.email)+'</b></div>',
       setLine('data-go="plans"','GymOS plan',myPlan(),(FREE[ME.access.status]?'Ends ':'Paid until ')+planUntil()),link(ME.sheetUrl,'Google Sheet')]):'')+
     group('Help',[link('/contact','Contact us'),link('/privacy','Privacy policy'),link('/terms','Terms')])+
@@ -815,8 +822,10 @@ function settingsList(){
 }
 V.settings=()=>'<h1>Settings</h1><div class="settings">'+settingsList()+'</div>';
 const T=trainerApp({callBtn,quick,state:()=>S,on:isT,view,esc,nice,short,first,initials,money,cur,tdy,rd,when,all,openSheet,closeSheet,run,tryRun,toast,render,refresh,$,WA_ICON,waUrl,waBtn,row,remRow,paged,plateOf,popTop:t=>popTop(t),
-  refuse:(...a)=>refuse(...a),DAY,pd,fmtPhone,startQueue:l=>startQueue(l),queueNext:()=>queueNext(),alertCard:()=>alertCard(),payPill,kindOf,daysLeftText,more:k=>{shown[k]=(shown[k]||PAGE)+PAGE}});
-const TV={...T.V,members:V.members,settings:V.settings};
+  refuse:(...a)=>refuse(...a),DAY,pd,fmtPhone,startQueue:l=>startQueue(l),queueNext:()=>queueNext(),alertCard:()=>alertCard(),payPill,kindOf,daysLeftText,memberLines:c=>AT.memberLines(c),homeCard:()=>AT.homeCard(),more:k=>{shown[k]=(shown[k]||PAGE)+PAGE}});
+const AT=attendanceApp({esc,$,all,one,openSheet,closeSheet,toast,render,view,initials,short,addDays,stPill,payPill,waBtn,paged,isT,left,tdy,api,state:()=>S,demo:MODE==='demo',gates:GATES,gate:c=>gate(c),popTop:t=>popTop(t),refuse:(...a)=>refuse(...a),WA_ICON});
+Object.assign(V,AT.V);
+const TV={...T.V,...AT.V,members:V.members,settings:V.settings};
 
 const popTop=t=>'<div class="mini-top"><h2>'+esc(t)+'</h2>'+CROSS+'</div>';
 function refuse(m,focus){const e=$('#eerr');e.textContent=m;e.hidden=false;const b=$('#e-go');b.classList.remove('nope');void b.offsetWidth;b.classList.add('nope');if(focus)focus.focus()}
@@ -990,7 +999,7 @@ function skeleton(){
 }
 function show(){if(!ready)document.body.classList.add('roll');ready=true;gated='';document.body.classList.remove('gated')}
 function start(){
-  if(MODE==='demo')return call('getData').then(d=>{show();S=saved=d;render();enter(0);shortcut()});
+  if(MODE==='demo')return call('getData').then(d=>{show();S=saved=d;render();enter(0);shortcut();AT.load()});
   const last=recall();
   if(last&&last.ME&&last.data&&!ready){ME=last.ME;S=saved={...last.data,today:indiaToday()};show();render();enter(0);shortcut()}
   else if(!ready)skeleton();
@@ -1002,7 +1011,7 @@ function start(){
     if(!me.access.ok)return gate('plan_needed');
     if(!me.googleOk)return gate('reconnect');
     if(!me.sheetUrl)return gate('setup');
-    return members.then(d=>{const first=!ready||gated;show();take(d);if(first){render();shortcut()}trialNotice()});
+    return members.then(d=>{const first=!ready||gated;show();take(d);if(first){render();shortcut()}trialNotice();AT.load()});
   }).catch(e=>{
     if(GATES.includes(e.code))gate(e.code);
     else if(ready&&!gated)toast(e.message+' Showing your last saved view.');
@@ -1011,7 +1020,7 @@ function start(){
 if(MODE==='api'&&'serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}));
 /* An app on the home screen can stay open for days. When it comes back to the front, take a new version if there is one and nothing is being typed or saved. */
 if(MODE==='api'){
-  const stamp=()=>Promise.all(['/app.js','/trainer.js','/trainer-rules.js','/countries.js'].map(f=>fetch(f,{method:'HEAD',cache:'no-store'}).then(r=>r.ok?r.headers.get('etag'):null))).then(t=>t.every(Boolean)?t.join():null).catch(()=>null);
+  const stamp=()=>Promise.all(['/app.js','/attendance.js','/trainer.js','/trainer-rules.js','/countries.js'].map(f=>fetch(f,{method:'HEAD',cache:'no-store'}).then(r=>r.ok?r.headers.get('etag'):null))).then(t=>t.every(Boolean)?t.join():null).catch(()=>null);
   const mine=stamp();
   document.addEventListener('visibilitychange',async()=>{
     if(document.hidden)return;

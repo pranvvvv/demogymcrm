@@ -6,14 +6,15 @@
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
-    "run_worker_first": ["/", "/api", "/api/*", "/auth/*", "/admin", "/admin.html", "/.well-known/*"]
+    "run_worker_first": ["/", "/api", "/api/*", "/iclock/*", "/auth/*", "/admin", "/admin.html", "/.well-known/*"]
   },
   "durable_objects": { "bindings": [{ "name": "GYM", "class_name": "Gym" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Gym"] }],
-  // Calls a minute: per signed-in owner, and per internet address for sign-in and signed-out calls.
+  // Calls a minute: per signed-in owner, per internet address for sign-in and signed-out calls, and per internet address for fingerprint machines.
   "ratelimits": [
     { "name": "USER_LIMIT", "namespace_id": "5101", "simple": { "limit": 120, "period": 60 } },
-    { "name": "IP_LIMIT", "namespace_id": "5102", "simple": { "limit": 60, "period": 60 } }
+    { "name": "IP_LIMIT", "namespace_id": "5102", "simple": { "limit": 60, "period": 60 } },
+    { "name": "MACHINE_LIMIT", "namespace_id": "5105", "simple": { "limit": 120, "period": 60 } }
   ],
   "triggers": { "crons": ["*/10 * * * *"] },
   // Pull request previews. They get no secrets, so pages and the demo work but sign-in does not.
@@ -21,7 +22,8 @@
     "durable_objects": { "bindings": [{ "name": "GYM", "class_name": "Gym" }] },
     "ratelimits": [
       { "name": "USER_LIMIT", "namespace_id": "5103", "simple": { "limit": 120, "period": 60 } },
-      { "name": "IP_LIMIT", "namespace_id": "5104", "simple": { "limit": 60, "period": 60 } }
+      { "name": "IP_LIMIT", "namespace_id": "5104", "simple": { "limit": 60, "period": 60 } },
+      { "name": "MACHINE_LIMIT", "namespace_id": "5106", "simple": { "limit": 120, "period": 60 } }
     ]
   },
   "keep_vars": true,

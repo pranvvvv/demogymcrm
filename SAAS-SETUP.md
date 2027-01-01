@@ -90,8 +90,17 @@ Run migration `0003_admin.sql` **before** merging this version, or trial emails 
 - A new name or number is saved in the owner's sheet the next time they open the app, because the sheet has the last word.
 - Gym members are never shown: GymOS does not have them.
 
+## 10. Fingerprint and face machines
+Nothing to set up and no secrets. Owners connect their own machine in the app: **Attendance** in the side panel.
+- Works with machines that have **Cloud Server Setting** or **ADMS** in their menu (the ZKTeco "push" protocol, also used by eSSL). Others only talk to a computer in the gym.
+- A machine is known by its **serial number**, because that is all it can send. It must be added in an account first, and belongs to one account at a time. Somebody who knows a serial number could add false check-ins, but cannot read anything.
+- Older machines only speak plain HTTP on port 80. On a domain of your own, **Always Use HTTPS** must not redirect `/iclock/*`, or they cannot connect.
+- Check-ins go to the owner's sheet, tabs `CheckIns` and `MachineNumbers`. When saving fails or the plan has ended, the machine keeps them and sends them again.
+- Each machine calls about once a minute, so 60 machines make about 90,000 calls a day. Cloudflare's free plan allows 100,000 a day for everything together.
+- An owner wrote that their machine belongs to another account: check who, then ask that owner to press **Disconnect**.
+
 ## For developers
 - `npm install`, `npm test` (uses fake Google, Supabase and Resend), `npm run dev` (put the settings in `.dev.vars`).
 - `public/app.js` the app's screens. Changes show at once and are then saved; the sheet's answer has the last word.
-- `src/worker.js` routes, sign-in, limits, cron. `src/gym-object.js` one queue per gym. `src/gym.js` the sheet actions moved from `Code.gs`.
+- `src/worker.js` routes, sign-in, limits, cron. `src/gym-object.js` one queue per gym. `src/machine.js` and `src/attendance.js` the machines and their check-ins. `src/gym.js` the sheet actions moved from `Code.gs`.
 - `Code.gs` and the root `Index.html` are the original single-gym version, kept for reference. The app is now `public/app.html`.

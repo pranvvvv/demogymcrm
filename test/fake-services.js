@@ -86,7 +86,7 @@ export function fakeServices() {
     const s = f.sheets.get(id);
     if (!s || s.owner !== tok) return json({ error: { message: 'Requested entity was not found.' } }, 404);
     const range = (r) => { const m = r.match(/^(\w+)!([A-Z])(\d+):([A-Z])(\d*)$/); return { tab: s.tabs[m[1]], c1: colIndex(m[2]), r1: +m[3], c2: colIndex(m[4]), r2: m[5] ? +m[5] : Infinity }; };
-    if (req.method === 'GET' && rest_ === '') return json({ properties: { title: s.title }, sheets: Object.entries(s.tabs).map(([title, t]) => ({ properties: { title, sheetId: t.id } })) });
+    if (req.method === 'GET' && rest_ === '') return json({ properties: { title: s.title }, sheets: Object.entries(s.tabs).map(([title, t]) => ({ properties: { title, sheetId: t.id, gridProperties: { rowCount: Math.max(1000, t.rows.length) } } })) });
     if (rest_.startsWith('/values:batchGet')) return json({ valueRanges: url.searchParams.getAll('ranges').map((r) => {
       const { tab, c1, r1, c2, r2 } = range(r);
       return { values: tab.rows.slice(r1 - 1, r2).map((row) => row.slice(c1, c2 + 1)) }; }) });
@@ -102,6 +102,9 @@ export function fakeServices() {
         if (q.deleteDimension) {
           const d = q.deleteDimension.range;
           byId(d.sheetId).rows.splice(d.startIndex, d.endIndex - d.startIndex);
+        } else if (q.insertDimension) {
+          const d = q.insertDimension.range;
+          byId(d.sheetId).rows.splice(d.startIndex, 0, ...Array.from({ length: d.endIndex - d.startIndex }, () => []));
         } else if (q.addSheet) s.tabs[q.addSheet.properties.title] = { id: q.addSheet.properties.sheetId, rows: [] };
         else if (q.updateSpreadsheetProperties) s.title = q.updateSpreadsheetProperties.properties.title;
         else if (q.appendCells) for (const r of q.appendCells.rows) byId(q.appendCells.sheetId).rows.push(r.values.map(cellOf));

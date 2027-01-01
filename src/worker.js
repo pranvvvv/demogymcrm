@@ -6,6 +6,7 @@
  *   /auth/google    sign in with Google and allow Sheets, in one step
  *   /api/*          account, sheet setup and gym actions
  *   /api/razorpay   Razorpay tells us about payments (src/pay.js)
+ *   /iclock/*       fingerprint and face machines bring check-ins (src/machine.js)
  *   /api/health     used after each deploy to decide whether to roll back
  *   cron            morning alerts, trial emails and WhatsApp test reminders
  * Settings are listed in SAAS-SETUP.md.
@@ -15,6 +16,7 @@ import { b64url, hex, open, randomToken, seal, sha256 } from './crypto.js';
 import { AppError, authUrl, exchangeCode, hasSheetAccess } from './google.js';
 import { hourNow, today } from './gym.js';
 import { log, logError } from './log.js';
+import { isMachineCall, machineCall } from './machine.js';
 import { PLANS, TRIAL_DAYS, TRIAL_WARN_DAYS, accessOf, plansFor } from './plans.js';
 import { openOffer } from './offer.js';
 import { readText } from './read-text.js';
@@ -173,6 +175,10 @@ async function api(request, env, url, note, ctx) {
   if (path === '/api/push-key') return run('pushKey');
   if (path === '/api/push-on') return run('pushOn', body.endpoint);
   if (path === '/api/push-off') return run('pushOff', body.endpoint);
+  if (path === '/api/attendance') {
+    note.action = 'attendance:' + String(body.do).slice(0, 10);
+    return run('attendance', String(body.do), { serial: body.serial, name: body.name, zone: body.zone, number: body.number, member: body.member });
+  }
   if (path === '/api') {
     note.action = String(body.action).slice(0, 30);
     const once = request.headers.get('idempotency-key') || '';
@@ -264,6 +270,10 @@ export default {
         return json([{ relation: ['delegate_permission/common.handle_all_urls'],
           target: { namespace: 'android_app', package_name: env.TWA_PACKAGE,
             sha256_cert_fingerprints: String(env.TWA_SHA256).split(',').map((s) => s.trim()).filter(Boolean) } }]);
+      }
+      if (isMachineCall(url.pathname)) {
+        if (await tooMany(env.MACHINE_LIMIT, ip(request))) return new Response('Too many calls', { status: 429, headers: SAFE });
+        return await machineCall(request, env, url, (uid) => gymOf(env, uid)).catch((err) => { logError('machine_failed', err); return new Response('Try again later', { status: 503, headers: SAFE }); });
       }
       if (url.pathname === '/api' || url.pathname.startsWith('/api/')) return await loggedApi(request, env, url, ctx);
       if (url.pathname.startsWith('/auth/') && await tooMany(env.IP_LIMIT, 'auth:' + ip(request))) return go('/?error=busy');

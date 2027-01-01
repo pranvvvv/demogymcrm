@@ -70,7 +70,7 @@ const RENDER = 'valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=SERIAL_
 const e = encodeURIComponent;
 
 export const createSheet = (t, doc) => sheets(t, 'POST', '', doc);
-export const sheetInfo = (t, id) => sheets(t, 'GET', '/' + e(id) + '?fields=' + e('properties.title,sheets.properties(sheetId,title)'));
+export const sheetInfo = (t, id) => sheets(t, 'GET', '/' + e(id) + '?fields=' + e('properties.title,sheets.properties(sheetId,title,gridProperties.rowCount)'));
 export async function readRanges(t, id, ranges) {
   const out = await sheets(t, 'GET', '/' + e(id) + '/values:batchGet?' + ranges.map((r) => 'ranges=' + e(r)).join('&') + '&' + RENDER);
   return (out.valueRanges || []).map((v) => v.values || []);

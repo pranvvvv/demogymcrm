@@ -24,7 +24,7 @@ export async function start(extra = {}) {
     modules: true, script, compatibilityDate: '2026-12-01',
     durableObjects: { GYM: { className: 'Gym', useSQLite: true } },
     serviceBindings: { ASSETS: () => new MfResponse('asset') },
-    ratelimits: { USER_LIMIT: { namespace_id: '1', simple: { limit: 60, period: 60 } }, IP_LIMIT: { namespace_id: '2', simple: { limit: 25, period: 60 } } },
+    ratelimits: { USER_LIMIT: { namespace_id: '1', simple: { limit: 60, period: 60 } }, IP_LIMIT: { namespace_id: '2', simple: { limit: 25, period: 60 } }, MACHINE_LIMIT: { namespace_id: '3', simple: { limit: 60, period: 60 } } },
     bindings: { ...extra, APP_SECRET: 'x'.repeat(40), GOOGLE_CLIENT_ID: 'cid', GOOGLE_CLIENT_SECRET: 'cs', SUPABASE_URL: 'https://test.supabase.co',
       SUPABASE_SECRET_KEY: 'sb_secret_test', RESEND_API_KEY: 're', EMAIL_FROM: 'Gym <a@b.c>', APP_URL: ORIGIN },
     outboundService: async (req) => {
