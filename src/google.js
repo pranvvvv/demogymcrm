@@ -13,11 +13,11 @@ export class AppError extends Error {
   constructor(message, code) { super(message); this.code = code; }
 }
 
-export function authUrl(env, { redirectUri, state, nonceHash, challenge, consent, hint }) {
+export function authUrl(env, { redirectUri, state, nonceHash, challenge, consent, hint, staff }) {
   const u = new URL('https://accounts.google.com/o/oauth2/v2/auth');
   u.search = new URLSearchParams({
     client_id: env.GOOGLE_CLIENT_ID, redirect_uri: redirectUri, response_type: 'code',
-    scope: 'openid email profile ' + DRIVE_FILE, access_type: 'offline', include_granted_scopes: 'true',
+    ...(staff ? { scope: 'openid email profile' } : { scope: 'openid email profile ' + DRIVE_FILE, access_type: 'offline', include_granted_scopes: 'true' }),
     prompt: consent ? 'consent' : 'select_account', state, nonce: nonceHash,
     code_challenge: challenge, code_challenge_method: 'S256', ...(hint ? { login_hint: hint } : {}),
   }).toString();

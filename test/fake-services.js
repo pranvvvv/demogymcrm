@@ -7,7 +7,7 @@ const colIndex = (c) => c.charCodeAt(0) - 65;
 export function fakeServices() {
   const f = {
     profiles: new Map(), google_connections: new Map(), subscriptions: new Map(), users: new Map(),
-    sheets: new Map(), emails: [], pushes: [], whatsapp: [], calls: [], rpc: [], adminLog: [], orders: new Map(), checkouts: [], dodo: new Map(), payments: [], offer: { active: true, spots: 30, months: 3, taken: 28 }, authRequests: new Map(),
+    sheets: new Map(), emails: [], pushes: [], whatsapp: [], calls: [], rpc: [], adminLog: [], orders: new Map(), checkouts: [], stripe: [], stripeSays: {}, gc: [], gcSays: {}, dodo: new Map(), payments: [], offer: { active: true, spots: 30, months: 3, taken: 28 }, authRequests: new Map(),
     nextUser: { sub: 'g1', email: 'owner@example.com', name: 'Asha Rao' },
     scope: 'openid email profile https://www.googleapis.com/auth/drive.file',
     grantRefresh: true, revoked: new Set(), emailDown: false, maxParallelWrites: 0,
@@ -136,13 +136,13 @@ export function fakeServices() {
       const challenge = createHash('sha256').update(p.get('code_verifier')).digest('base64url');
       if (!a || challenge !== a.q.get('code_challenge')) return json({ error: 'invalid_grant' }, 400);
       return json({ access_token: 'at-' + a.user.sub, expires_in: 3600, scope: f.scope,
-        id_token: JSON.stringify({ ...a.user, nonce: a.q.get('nonce') }),
+        id_token: 'x.' + Buffer.from(JSON.stringify({ ...a.user, aud: 'cid', email_verified: true, nonce: a.q.get('nonce') })).toString('base64url') + '.y',
         ...(f.grantRefresh || a.q.get('prompt') === 'consent' ? { refresh_token: 'rt-' + a.user.sub } : {}) });
     }
     if (url.host === 'test.supabase.co') {
       if (url.pathname === '/auth/v1/token') {
         const b = await req.json();
-        const t = JSON.parse(b.id_token);
+        const t = JSON.parse(Buffer.from(b.id_token.split('.')[1], 'base64url'));
         if (createHash('sha256').update(b.nonce).digest('hex') !== t.nonce) return json({ error: 'bad nonce' }, 400);
         const id = 'user-' + t.sub;
         return json({ user: { id, email: t.email, user_metadata: { full_name: t.name } } });
@@ -180,6 +180,21 @@ export function fakeServices() {
       }
       if (!f.orders.has(id)) return json({ error: { description: 'The id provided does not exist' } }, 400);
       return json(more === 'payments' ? { items: f.payments.filter((p) => p.order_id === id) } : f.orders.get(id));
+    }
+    if (url.host === 'api.stripe.com') {
+      const body = req.method === 'POST' ? Object.fromEntries(new URLSearchParams(await req.text())) : {};
+      f.stripe.push([req.method, url.pathname, body]);
+      if (req.headers.get('authorization') !== 'Bearer rk_test_goodkey1234') return json({ error: { message: 'bad key' } }, 401);
+      if (url.pathname === '/v1/checkout/sessions' && req.method === 'POST') return json({ id: 'cs_test_1', url: 'https://checkout.stripe.com/c/1' });
+      return json(f.stripeSays[url.pathname] || { data: [] });
+    }
+    if (url.host === 'api-sandbox.gocardless.com') {
+      const body = req.method === 'POST' ? await req.json() : {};
+      f.gc.push([req.method, url.pathname, body]);
+      if (url.pathname === '/billing_requests' && req.method === 'POST') return json({ billing_requests: { id: 'BRQ1' } });
+      if (url.pathname === '/billing_request_flows') return json({ billing_request_flows: { authorisation_url: 'https://pay-sandbox.gocardless.com/1' } });
+      if (url.pathname === '/subscriptions') return json({ subscriptions: { id: 'SB1' } });
+      return json(f.gcSays[url.pathname] || {});
     }
     if (url.host === 'test.dodopayments.com' || url.host === 'live.dodopayments.com') {
       if (req.headers.get('authorization') !== 'Bearer dodo_k') return json({ message: 'no key' }, 401);

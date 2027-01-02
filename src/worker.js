@@ -12,6 +12,9 @@
  * Settings are listed in SAAS-SETUP.md.
  */
 import { change, dashboard, isAdmin } from './admin.js';
+import { canCollect } from './collect.js';
+import { staffName } from './gym-object.js';
+import { isCode } from './guest.js';
 import { cleanZone } from './clock.js';
 import { COUNTRIES } from '../public/countries.js';
 import { b64url, hex, open, randomToken, seal, sha256 } from './crypto.js';
@@ -51,12 +54,14 @@ function readCookie(request, url, name) {
   const hit = (request.headers.get('cookie') || '').split(/;\s*/).find((c) => c.startsWith(want));
   return hit ? hit.slice(want.length) : '';
 }
-async function sessionUser(request, env, url) {
+/** Who is signed in: { uid, staff }. `staff` is their email when they help in somebody else's gym. */
+async function session(request, env, url) {
   const raw = readCookie(request, url, 'session');
   const text = raw && await open(env.APP_SECRET, 'session', raw);
   const s = text ? JSON.parse(text) : null;
-  return s && s.exp > Date.now() ? s.uid : null;
+  return s && s.exp > Date.now() ? { uid: s.uid, staff: s.staff || '' } : null;
 }
+const sessionUser = async (...a) => { const s = await session(...a); return s && !s.staff ? s.uid : null; };
 const go = (location, cookies = []) => {
   const h = new Headers({ location, 'cache-control': 'no-store', ...SAFE });
   cookies.forEach((c) => h.append('set-cookie', c));
@@ -66,11 +71,11 @@ const go = (location, cookies = []) => {
 /* ---------------- Google sign-in ---------------- */
 const ready = (env) => !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.SUPABASE_URL && env.SUPABASE_SECRET_KEY && env.APP_SECRET);
 
-async function startSignIn(env, url, consent, hint, next = url.searchParams.get('next') === 'admin' ? '/admin' : '/app') {
+async function startSignIn(env, url, consent, hint, next = url.searchParams.get('next') === 'admin' ? '/admin' : '/app', staff = false) {
   if (!ready(env)) return go('/?error=setup');
-  const flow = { state: randomToken(), nonce: randomToken(), verifier: randomToken(48), consent, next };
+  const flow = { state: randomToken(), nonce: randomToken(), verifier: randomToken(48), consent, next, staff };
   const to = authUrl(env, {
-    redirectUri: url.origin + '/auth/callback', state: flow.state, consent, hint,
+    redirectUri: url.origin + '/auth/callback', state: flow.state, consent, hint, staff,
     nonceHash: hex(await sha256(flow.nonce)), challenge: b64url(await sha256(flow.verifier)),
   });
   return go(to, [cookie(url, 'flow', await seal(env.APP_SECRET, 'flow', JSON.stringify(flow)), 600)]);
@@ -84,6 +89,7 @@ async function finishSignIn(request, env, url) {
   if (!flow || flow.state !== url.searchParams.get('state') || !url.searchParams.get('code')) return go('/?error=expired', [clear]);
   try {
     const t = await exchangeCode(env, url.searchParams.get('code'), flow.verifier, url.origin + '/auth/callback');
+    if (flow.staff) return await staffSignIn(env, url, t.id_token, flow, clear);
     const user = await signInWithGoogle(env, { idToken: t.id_token, accessToken: t.access_token, nonce: flow.nonce });
     await ensureAccount(env, user, COUNTRIES.some((c) => c.id === request.cf?.country) ? request.cf.country : '');
     if (hasSheetAccess(t.scope)) {
@@ -96,8 +102,8 @@ async function finishSignIn(request, env, url) {
       }
     }
     await gymOf(env, user.id).refresh(user.id); // the gym may still remember the account from before this sign-in
-    const session = await seal(env.APP_SECRET, 'session', JSON.stringify({ uid: user.id, exp: Date.now() + SESSION_DAYS * 864e5 }));
-    return go(flow.next || '/app', [clear, cookie(url, 'session', session, SESSION_DAYS * 86400)]);
+    const pass = await seal(env.APP_SECRET, 'session', JSON.stringify({ uid: user.id, exp: Date.now() + SESSION_DAYS * 864e5 }));
+    return go(flow.next || '/app', [clear, cookie(url, 'session', pass, SESSION_DAYS * 86400)]);
   } catch (err) {
     logError('sign_in_failed', err);
     await saveError(env, 'sign-in', err);
@@ -105,8 +111,36 @@ async function finishSignIn(request, env, url) {
   }
 }
 
+/** Staff only show Google who they are. They get no account here and no access to any Drive. Google gave us this token itself, over its own connection, so it is not checked again. */
+async function staffSignIn(env, url, idToken, flow, clear) {
+  const who = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(idToken.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0))));
+  if (who.aud !== env.GOOGLE_CLIENT_ID || who.nonce !== hex(await sha256(flow.nonce)) || who.email_verified !== true) return go('/?error=failed', [clear]);
+  const email = String(who.email).toLowerCase();
+  for (const uid of await gymOf(env, await staffName(email)).staffGyms()) {
+    if (!await gymOf(env, uid).hasStaff(email)) continue;
+    const pass = await seal(env.APP_SECRET, 'session', JSON.stringify({ uid, staff: email, exp: Date.now() + SESSION_DAYS * 864e5 }));
+    return go('/app', [clear, cookie(url, 'session', pass, SESSION_DAYS * 86400)]);
+  }
+  return go('/?error=staff', [clear]);
+}
+
 /* ---------------- API ---------------- */
 const gymOf = (env, uid) => env.GYM.get(env.GYM.idFromName(uid));
+/** From the pages for members. What is wrong with the gym's account is not their business, so it is never said. */
+async function guestApi(request, env, url, note) {
+  if (await tooMany(env.IP_LIMIT, 'guest:' + ip(request))) return busy();
+  const { body, refused } = await readBody(request);
+  if (refused) return refused;
+  const gone = () => fail('This link does not work any more. Please ask for a new one.', 404);
+  if (!isCode(body.code)) return gone();
+  const uid = await gymOf(env, 'link:' + body.code).linkWhose();
+  if (!uid) return gone();
+  note.action = 'guest:' + String(body.do).slice(0, 10);
+  const out = await gymOf(env, uid).run(uid, 'guest', [String(body.do), body]);
+  if (out.ok) return json(out);
+  note.code = out.code;
+  return fail(out.code || /went wrong|Google/.test(out.error) ? 'This page is not available right now. Please ask at the front desk.' : out.error, 400);
+}
 
 /** `note` collects what happened, for the log line. */
 async function api(request, env, url, note, ctx) {
@@ -132,22 +166,31 @@ async function api(request, env, url, note, ctx) {
   }
   if (path === '/api/logout' && request.method === 'POST') return json({ ok: true }, 200, { 'set-cookie': cookie(url, 'session', '', 0) });
 
-  const uid = await sessionUser(request, env, url);
+  if (path === '/api/member' && request.method === 'POST') return guestApi(request, env, url, note);
+
+  const who = await session(request, env, url), uid = who && who.uid, staff = who ? who.staff : '';
   if (!uid) return await tooMany(env.IP_LIMIT, 'api:' + ip(request)) ? busy() : fail('Please sign in.', 401, 'signed_out');
-  if (await tooMany(env.USER_LIMIT, uid)) return busy();
+  if (await tooMany(env.USER_LIMIT, staff ? uid + staff : uid)) return busy();
+  if (staff && !['/api', '/api/me', '/api/attendance', '/api/links'].includes(path)) return fail('Only the owner can do this.', 403);
 
   if (path.startsWith('/api/admin/')) return adminApi(request, env, path, uid, note);
   if (path === '/api/me' && request.method === 'GET') {
     const a = await gymOf(env, uid).refresh(uid);
     if (!a) return json({ ok: false, error: 'Please sign in again.', code: 'signed_out' }, 401, { 'set-cookie': cookie(url, 'session', '', 0) });
     const id = a.google.spreadsheet_id;
+    if (staff) {
+      const me = await gymOf(env, uid).hasStaff(staff);
+      if (!me) return json({ ok: false, error: 'Please sign in again.', code: 'signed_out' }, 401, { 'set-cookie': cookie(url, 'session', '', 0) });
+      return json({ ok: true, data: { staff: true, name: me.name || staff, email: staff, gym: a.gym, kind: a.kind, whatsapp: '', googleOk: !!a.google.refresh_token_enc, sheetUrl: null, hasSheet: !!id,
+        access: { ok: accessOf(a.sub).ok, status: 'staff', daysLeft: 99 }, plans: [], money: MONEY.IN, country: a.country } });
+    }
     ctx.waitUntil(logUse(env, uid, today(), 1, 0));
     return json({ ok: true, data: {
       name: a.name, email: a.email, gym: a.gym, kind: a.kind, whatsapp: a.whatsapp,
       googleOk: !!a.google.refresh_token_enc, sheetUrl: id ? 'https://docs.google.com/spreadsheets/d/' + id + '/edit' : null,
       access: accessOf(a.sub), plans: plansFor(a.kind, a.country), money: MONEY[marketOf(a.country)], country: a.country, warnDays: TRIAL_WARN_DAYS,
       admin: isAdmin(env, a) || undefined,
-      billing: canPay(env, a),
+      billing: canPay(env, a), collect: canCollect(env) || undefined, autoEmail: env.AUTO_EMAIL === 'on' && canEmail(env) || undefined,
       picker: env.GOOGLE_API_KEY && env.GOOGLE_APP_ID ? { key: env.GOOGLE_API_KEY, appId: env.GOOGLE_APP_ID } : null,
     } });
   }
@@ -171,7 +214,7 @@ async function api(request, env, url, note, ctx) {
     }
   }
   const run = async (job, ...args) => {
-    const out = await gym.run(uid, job, args);
+    const out = await gym.run(uid, job, args, staff);
     note.code = out.code;
     if (out.ok && job === 'action' && args[0] !== 'getData') ctx.waitUntil(logUse(env, uid, today(), 0, 1));
     return json(out, out.ok ? 200 : out.code === 'signed_out' ? 401 : out.code === 'plan_needed' ? 402 : 400);
@@ -182,6 +225,9 @@ async function api(request, env, url, note, ctx) {
   if (path === '/api/push-key') return run('pushKey');
   if (path === '/api/push-on') return run('pushOn', body.endpoint);
   if (path === '/api/push-off') return run('pushOff', body.endpoint);
+  if (path === '/api/links') return run('links', { member: body.member, fresh: !staff && body.fresh === true });
+  if (path === '/api/staff') return run('staff', String(body.do), { email: body.email, name: body.name });
+  if (path === '/api/collect') return run('collect', String(body.do), { by: body.by, key: body.key, member: body.member });
   if (path === '/api/attendance') {
     note.action = 'attendance:' + String(body.do).slice(0, 10);
     return run('attendance', String(body.do), { serial: body.serial, name: body.name, zone: body.zone, number: body.number, member: body.member });
@@ -238,6 +284,14 @@ async function localPage(request, env, url) {
     .on('[data-price]', { element(el) { const [kind, id, per] = el.getAttribute('data-price').split(' '), p = plansFor(kind, market).find((x) => x.id === id); el.setInnerContent(priceText(per ? Math.round(p.price / p.months) : p.price, market)); } })
     .on('[data-only]', { element(el) { if (el.getAttribute('data-only') !== market && el.getAttribute('data-only') !== 'abroad') el.remove(); else el.removeAttribute('hidden'); } })
     .transform(out);
+}
+
+/** One page for all of them; m.js looks at the address. The address holds a member's key, so it must not travel on to other sites. */
+async function memberPage(request, env, url) {
+  const res = await env.ASSETS.fetch(new Request(url.origin + '/m', { headers: request.headers })), out = new Response(res.body, res);
+  out.headers.set('referrer-policy', 'no-referrer');
+  out.headers.set('x-robots-tag', 'noindex');
+  return out;
 }
 
 const busy = () => json({ ok: false, error: 'Too many taps at once. Wait a minute and try again.', code: 'slow_down' }, 429, { 'retry-after': '60' });
@@ -299,10 +353,11 @@ export default {
       }
       if (url.pathname === '/api' || url.pathname.startsWith('/api/')) return await loggedApi(request, env, url, ctx);
       if (url.pathname.startsWith('/auth/') && await tooMany(env.IP_LIMIT, 'auth:' + ip(request))) return go('/?error=busy');
-      if (url.pathname === '/auth/google') return await startSignIn(env, url, url.searchParams.has('reconnect'));
+      if (url.pathname === '/auth/google') return await startSignIn(env, url, url.searchParams.has('reconnect'), undefined, undefined, url.searchParams.has('staff'));
       if (url.pathname === '/auth/callback') return await finishSignIn(request, env, url);
       if (url.pathname === '/admin' || url.pathname === '/admin.html') return await adminPage(request, env, url);
-      if (url.pathname === '/' && !url.search && env.APP_SECRET && await sessionUser(request, env, url)) return go('/app');
+      if (url.pathname === '/' && !url.search && env.APP_SECRET && await session(request, env, url)) return go('/app');
+      if (/^\/(m|join|in)\//.test(url.pathname) || url.pathname === '/thanks') return await memberPage(request, env, url);
       if (url.pathname === '/' || url.pathname === '/terms') return await localPage(request, env, url);
     } catch (err) {
       logError('page_failed', err, { path: url.pathname });

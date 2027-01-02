@@ -267,12 +267,13 @@ export class GymSheet {
   read() {}
   /** Joining forms and classes, see club.js. */
   readClub() {}
+  clubData() { return {}; }
   data() {
     const s = this.settings;
     return {
       settings: { gym: s.gym, owner: s.owner, ownerPhone: s.ownerPhone, ownerEmail: s.ownerEmail, cc: s.cc, cur: s.cur, remindDays: s.remindDays, reportHour: s.reportHour, hasEmail: !!s.ownerEmail, live: true, type: s.type,
         country: s.country, zone: s.zone, sendBy: s.sendBy, payLink: s.payLink, unit: s.unit, waiver: s.waiver, bookDays: s.bookDays, bookHours: s.bookHours, bookMins: s.bookMins, ...Object.fromEntries(SWITCHES.map((k) => [k, s[k]])) },
-      plans: this.plans, clients: this.clients(), today: this.today(),
+      plans: this.plans, clients: this.clients(), today: this.today(), ...this.clubData(),
     };
   }
   clients() {

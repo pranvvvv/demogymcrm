@@ -43,7 +43,7 @@ export async function attendance(sheet, today) {
   return { visits: t.rows.map(visit).filter((v) => v.number && v.date >= from && /^\d\d:\d\d/.test(v.time)), numbers: pairs(t.numbers) };
 }
 
-/** `marks` are { number, at: '2027-01-01 18:05:09' }. All of them are saved or none. */
+/** `marks` are { number, at: '2027-01-01 18:05:09' }. A check-in by QR code also says which `member` it is, and uses the member's ID as its number. All of them are saved or none. */
 export async function addVisits(sheet, marks, machine) {
   const t = await openTabs(sheet), last = new Map();
   const add = (number, ms) => last.set(number, [...(last.get(number) || []), ms]);
@@ -53,7 +53,7 @@ export async function addVisits(sheet, marks, machine) {
     const [date, time] = m.at.split(' '), ms = at(date, time);
     if ((last.get(m.number) || []).some((x) => Math.abs(x - ms) < SAME_MS)) continue;
     add(m.number, ms);
-    fresh.push([date, time, m.number]);
+    fresh.push([date, time, m.number, m.member]);
   }
   if (!fresh.length) return 0;
   const who = new Map(pairs(t.numbers).map((p) => [p.number, p.member])), clients = new Map(sheet.clients().map((c) => [c.id, c]));
@@ -61,8 +61,8 @@ export async function addVisits(sheet, marks, machine) {
   const requests = [], sheetId = await sheet.tabFor(LOG, LOG_HEAD, requests);
   requests.push({ insertDimension: { range: { sheetId, dimension: 'ROWS', startIndex: 1, endIndex: 1 + fresh.length }, inheritFromBefore: false } }, { updateCells: {
     start: { sheetId, rowIndex: 1, columnIndex: 0 }, fields: 'userEnteredValue,userEnteredFormat.numberFormat',
-    rows: fresh.reverse().map(([date, time, number]) => {
-      const c = clients.get(who.get(number));
+    rows: fresh.reverse().map(([date, time, number, member]) => {
+      const c = clients.get(member || who.get(number));
       return { values: [{ userEnteredValue: { numberValue: toSerial(date) }, userEnteredFormat: DATE }, { ...text(time), userEnteredFormat: TEXT }, { ...text(number), userEnteredFormat: TEXT },
         text(c && c.id), text(c && c.name), text(machine)] };
     }),
