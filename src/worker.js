@@ -282,6 +282,7 @@ async function localPage(request, env, url) {
   out.headers.set('cache-control', 'private, no-store');
   return new HTMLRewriter()
     .on('[data-price]', { element(el) { const [kind, id, per] = el.getAttribute('data-price').split(' '), p = plansFor(kind, market).find((x) => x.id === id); el.setInnerContent(priceText(per ? Math.round(p.price / p.months) : p.price, market)); } })
+    .on('a[href^="/app?demo"]', { element(el) { el.setAttribute('href', el.getAttribute('href') + '&in=' + market); } })
     .on('[data-only]', { element(el) { if (el.getAttribute('data-only') !== market && el.getAttribute('data-only') !== 'abroad') el.remove(); else el.removeAttribute('hidden'); } })
     .transform(out);
 }

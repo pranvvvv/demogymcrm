@@ -1,8 +1,8 @@
 // GymOS service worker: keeps the app shell for offline, and shows the morning alert.
-const CACHE = 'gymos-v7';
-const SHELL = ['/app', '/app.js', '/skeleton.js', '/attendance.js', '/trainer.js', '/trainer-rules.js', '/countries.js', '/theme.js', '/fonts/fonts.css', '/fonts/inter.woff2', '/fonts/inter-rupee.woff2', '/fonts/archivo.woff2', '/fonts/archivo-rupee.woff2',
+const CACHE = 'gymos-v8';
+const SHELL = ['/app', '/app.js', '/skeleton.js', '/attendance.js', '/trainer.js', '/trainer-rules.js', '/member-rules.js', '/demo.js', '/club.js', '/countries.js', '/qr.js', '/theme.js', '/fonts/fonts.css', '/fonts/inter.woff2', '/fonts/inter-rupee.woff2', '/fonts/archivo.woff2', '/fonts/archivo-rupee.woff2',
   '/manifest.webmanifest', '/icons/icon-192.png?v=2', '/icons/icon-512.png?v=2', '/icons/mark.png?v=2', '/favicon.png?v=2'];
-const SCRIPTS = ['/app.js', '/skeleton.js', '/attendance.js', '/trainer.js', '/trainer-rules.js', '/countries.js'];
+const SCRIPTS = ['/app.js', '/skeleton.js', '/attendance.js', '/trainer.js', '/trainer-rules.js', '/member-rules.js', '/demo.js', '/club.js', '/countries.js'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -29,7 +29,7 @@ self.addEventListener('fetch', e => {
 self.addEventListener('push', e => {
   e.waitUntil(caches.match('/kind', { cacheName: 'gymos-kind' }).then(r => r ? r.text() : 'gym').catch(() => 'gym').then(kind =>
     self.registration.showNotification(kind === 'trainer' ? 'Your day is ready' : 'Gym plans are about to end', {
-      body: kind === 'trainer' ? 'Tap to see today\'s sessions and who to remind.' : 'Tap to see who, and send the WhatsApp reminders.',
+      body: kind === 'trainer' ? 'Tap to see today\'s sessions and who to remind.' : 'Tap to see who, and send the reminders.',
       icon: '/icons/icon-192.png?v=2', tag: 'morning', data: kind })));
 });
 self.addEventListener('notificationclick', e => {

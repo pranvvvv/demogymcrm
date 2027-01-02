@@ -1,8 +1,12 @@
 import{trainerApp,trainerDemo}from'/trainer.js';
 import{attendanceApp}from'/attendance.js';
+import{gymDemo}from'/demo.js';
+import{clubApp}from'/club.js';
 import{COUNTRIES,country,countryOfSheet,fullPhone,localPhone,showPhone}from'/countries.js';
+import{endOf,isFrozen,noRenewal,owing,rollingDue,samePeriod}from'/member-rules.js';
 const WA_ICON='<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 0 0-8.66 15l-1.3 4.76 4.88-1.28A10 10 0 1 0 12 2zm0 1.8a8.2 8.2 0 1 1-4.2 15.25l-.3-.18-2.9.76.78-2.83-.2-.31A8.2 8.2 0 0 1 12 3.8zm-3.2 4.3c-.2 0-.5.07-.77.36-.26.29-1 .98-1 2.4s1.03 2.78 1.17 2.97c.14.2 2 3.07 4.87 4.3 2.4 1.03 2.88.82 3.4.77.52-.05 1.68-.69 1.92-1.35.24-.66.24-1.23.17-1.35-.07-.12-.26-.19-.55-.33-.29-.15-1.68-.83-1.94-.92-.26-.1-.45-.15-.64.14-.19.29-.74.92-.9 1.11-.17.2-.34.22-.62.07-.29-.14-1.2-.44-2.3-1.42-.85-.76-1.42-1.7-1.59-1.98-.17-.29-.02-.44.12-.59.13-.13.29-.34.43-.5.15-.17.2-.29.29-.48.1-.2.05-.36-.02-.5-.07-.15-.63-1.55-.88-2.12-.22-.53-.45-.46-.62-.47h-.53z"/></svg>';
 const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const WEEK=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
 const DAY=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
 const $=s=>document.querySelector(s);
 const SK=window.gymSkeleton||{draw:()=>'home',homeCard:()=>'',attendance:()=>'<h1>Attendance</h1>',seen:()=>false,kind(){},came(){}}; // the app also works without its loading shapes
@@ -13,7 +17,7 @@ const ymd=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
 const pd=s=>{const m=String(s||'').match(/^(\d{4})-(\d{2})-(\d{2})$/);return m?new Date(+m[1],m[2]-1,+m[3]):null};
 const nice=s=>{const d=pd(s);return d?d.getDate()+' '+MON[d.getMonth()]+' '+d.getFullYear():''};
 const short=s=>{const d=pd(s);return d?d.getDate()+' '+MON[d.getMonth()]:''};
-const money=n=>Number(n||0).toLocaleString((S.settings.cc||'91')==='91'?'en-IN':'en-GB');
+const money=n=>(n=Number(n||0),inIndia()?n.toLocaleString('en-IN'):n.toLocaleString('en-GB',Number.isInteger(n)?{}:{minimumFractionDigits:2,maximumFractionDigits:2}));
 const first=n=>String(n).trim().split(/\s+/)[0];
 const initials=n=>String(n).trim().split(/\s+/).slice(0,2).map(w=>w[0]||'').join('').toUpperCase();
 const fmtPhone=p=>showPhone(p,S.settings.cc);
@@ -33,6 +37,7 @@ function api(path,body,once){
     .catch(()=>{throw new Error('You are offline. Check your internet and try again.')})
     .then(r=>r.json().catch(()=>({}))).then(j=>{if(j.ok)return j.data;const e=new Error(j.error||'Something went wrong. Please try again.');e.code=j.code;throw e});
 }
+const NUMBERS=['remindDays','reportHour','lowSessions','cancelHours','bookMins'];
 /* Problems with a one-tap fix open their own screen instead of a message. */
 const GATES=['signed_out','plan_needed','reconnect','sheet_missing','setup'];
 const READS=['getData'];
@@ -51,25 +56,30 @@ const G=()=>S.settings.gym||'our gym';
 const cur=()=>S.settings.cur||'₹';
 const rd=()=>Number(S.settings.remindDays)||3;
 const tdy=()=>S.today||ymd(new Date());
-function info(c){if(isT())return T.info(c);const d=Math.round((pd(c.expiry)-pd(tdy()))/864e5);return{...c,days:d,st:d<0?'expired':d<=rd()?'soon':'active'}}
+function info(c){if(isT())return T.info(c);const t=tdy(),fixed=noRenewal(c,t),d=Math.round((pd(endOf(c))-pd(t))/864e5);return{...c,fixed,days:d,st:d<0?'expired':isFrozen(c,t)?'frozen':!fixed&&d<=rd()?'soon':'active'}}
 const all=()=>S.clients.map(info);
 /* Ending soon and not reminded since the reminder days began. */
-const toRemind=()=>isT()?T.toRemind():all().filter(c=>c.st==='soon'&&!(c.reminded&&c.reminded>=addDays(c.expiry,-rd()))).sort((a,b)=>a.days-b.days);
+const toRemind=()=>isT()?T.toRemind():all().filter(c=>rollingDue(c,tdy())??(c.st==='soon'&&!(c.reminded&&c.reminded>=addDays(c.expiry,-rd())))).sort((a,b)=>a.days-b.days);
 const hourText=h=>(h%12||12)+(h>=12?' PM':' AM');
 const reportAt=()=>{const h=Number(S.settings.reportHour);return hourText(h>=0&&h<24?h:7)};
 const when=d=>d===0?'today':d===1?'tomorrow':'in '+d+' days';
 const left=c=>isT()?T.left(c):daysLeftText(c);
-function daysLeftText(c){const d=c.days;return d<0?(d===-1?'Ended yesterday':'Ended '+(-d)+' days ago'):d===0?'Ends today':d===1?'Ends tomorrow':d+' days left'}
-const stPill=c=>'<span class="pill p-'+c.st+'">'+esc(c.st==='active'?left(c):c.st==='soon'?left(c):!isT()?'Expired':c.days<0?'Ended':left(c))+'</span>';
+function daysLeftText(c){const d=c.days;return c.st==='frozen'?'Frozen till '+short(c.frozenUntil):d>=0&&c.leaving?'Leaves '+short(endOf(c)):d>=0&&c.rolling?'Renews '+short(addDays(c.expiry,1)):d<0?(d===-1?'Ended yesterday':'Ended '+(-d)+' days ago'):d===0?'Ends today':d===1?'Ends tomorrow':d+' days left'}
+const stPill=c=>'<span class="pill p-'+c.st+'">'+esc(c.st!=='expired'?left(c):c.leaving?'Left':!isT()?'Expired':c.days<0?'Ended':left(c))+'</span>';
 const payPill=c=>c.payment==='Paid'?'<span class="pill p-paid">Paid</span>':'<span class="pill p-pend">Unpaid</span>';
 
 /* ---------- WhatsApp messages ---------- */
+/* The owner's own payment page, when they have one. */
+const payLine=(n,say='Pay here')=>S.settings.payLink&&n>0?`${say}: ${S.settings.payLink.replaceAll('{amount}',n)}`:'';
+const para=t=>t&&'\n\n'+t;
+/* Renewing costs what the plan costs now. */
+const renewCost=c=>(S.plans.find(p=>p.name===c.plan)||{price:c.amount}).price;
 const MSG={
-  soon:c=>`Hi ${first(c.name)},\n\nThis is a friendly reminder from *${G()}*. Your *${c.plan}* membership ends *${when(c.days)}* (${nice(c.expiry)}).\n\nRenew before it ends to keep your training going without a break. Just reply to this message or visit the front desk.\n\nSee you at the gym! 💪`,
-  expired:c=>`Hi ${first(c.name)},\n\nYour *${c.plan}* membership at *${G()}* ended on *${nice(c.expiry)}*.\n\nWe miss you at the gym! Reply to this message to renew today and get back on track. 💪`,
-  came:c=>`Hi ${first(c.name)},\n\nGood to see you at *${G()}*! Your *${c.plan}* membership ended on *${nice(c.expiry)}*.\n\nPlease renew it at the front desk, or just reply here. 💪`,
-  pay:c=>`Hi ${first(c.name)},\n\nA payment of *${cur()}${money(c.amount)}* for your *${c.plan}* membership at *${G()}* is pending.\n\nPlease clear it at the front desk or reply here for payment details. Thank you!`,
-  welcome:c=>`Welcome to *${G()}*, ${first(c.name)}! 🎉\n\nYour *${c.plan}* membership is active from *${nice(c.start)}* to *${nice(c.expiry)}*.\nPayment: ${c.payment==='Paid'?'received ('+cur()+money(c.amount)+')':'pending ('+cur()+money(c.amount)+')'}\n\nWe'll remind you here before your plan ends. Let's get started! 💪`
+  soon:c=>`Hi ${first(c.name)},\n\nThis is a friendly reminder from *${G()}*. Your *${c.plan}* membership ends *${when(c.days)}* (${nice(c.expiry)}).\n\nRenew before it ends to keep your training going without a break. Just reply to this message or visit the front desk.${para(payLine(renewCost(c),'Renew here'))}\n\nSee you at the gym! 💪`,
+  expired:c=>`Hi ${first(c.name)},\n\nYour *${c.plan}* membership at *${G()}* ended on *${nice(endOf(c))}*.\n\nWe miss you at the gym! Reply to this message to ${c.leaving?'come back':'renew today'} and get back on track. 💪${c.leaving?'':para(payLine(renewCost(c),'Renew here'))}`,
+  came:c=>`Hi ${first(c.name)},\n\nGood to see you at *${G()}*! Your *${c.plan}* membership ended on *${nice(endOf(c))}*.\n\nPlease renew it at the front desk, or just reply here. 💪`,
+  pay:c=>`Hi ${first(c.name)},\n\n${c.rolling?`Your *${c.plan}* membership at *${G()}* ${c.owed>1?`has *${c.owed} payments* open, *${cur()}${money(owing(c))}* in all`:`started a new period on ${nice(c.start)}. *${cur()}${money(c.amount)}* is due`}.`:`A payment of *${cur()}${money(c.amount)}* for your *${c.plan}* membership at *${G()}* is pending.`}\n\n${payLine(owing(c))||'Please clear it at the front desk or reply here for payment details.'}${payLine(owing(c))?'\n\n':' '}Thank you!`,
+  welcome:c=>`Welcome to *${G()}*, ${first(c.name)}! 🎉\n\nYour *${c.plan}* membership is active from *${nice(c.start)}*${c.rolling?' and renews by itself. The next payment is on *'+nice(addDays(c.expiry,1))+'*':' to *'+nice(c.expiry)+'*'}.\nPayment: ${c.payment==='Paid'?'received ('+cur()+money(c.amount)+')':'pending ('+cur()+money(c.amount)+')'}${c.payment==='Paid'?'':para(payLine(c.amount))}\n\n${c.rolling?'':"We'll remind you here before your plan ends. "}Let's get started! 💪`
 };
 const msg=(kind,c)=>(isT()?T.MSG:MSG)[kind](c);
 /* Calls open the phone's own dialer. A number typed wrongly in the sheet gets no Call button. */
@@ -82,14 +92,34 @@ function callBtn(c,cls='sm',label='Call'){
 /* The row under a member's name: call, open the WhatsApp chat with nothing typed, edit. */
 function quick(c){
   const p=phoneOf(c.phone),ok=p.length>=10&&p.length<=15;
-  return '<div class="quick">'+callBtn(c,'')+(ok?'<a class="btn chat" target="_blank" rel="noopener" href="https://wa.me/'+p+'" aria-label="Open WhatsApp chat with '+esc(c.name)+'">'+WA_ICON+'WhatsApp</a>':'')+
+  return '<div class="quick">'+callBtn(c,'')+(ok&&!inIndia()?'<a class="btn" href="sms:+'+p+'" aria-label="Text '+esc(c.name)+'">'+SMS_ICON+'Text</a>':'')+(c.email?'<a class="btn" href="mailto:'+esc(mailTo(c.email))+'" aria-label="Email '+esc(c.name)+'">'+MAIL_ICON+'Email</a>':'')+(ok?'<a class="btn chat" target="_blank" rel="noopener" href="https://wa.me/'+p+'" aria-label="Open WhatsApp chat with '+esc(c.name)+'">'+WA_ICON+'WhatsApp</a>':'')+
     '<button class="btn" data-act="edit" data-id="'+esc(c.id)+'">'+EDIT_ICON+'Edit</button></div>';
 }
 const waUrl=(p,t)=>'https://wa.me/'+String(p).replace(/\D/g,'')+'?text='+encodeURIComponent(t);
-const kindOf=c=>c.st==='expired'?'expired':c.st==='soon'?'soon':c.payment!=='Paid'?'pay':'soon';
+/* What there is to remind them of. Nothing for a paid plan that goes on by itself. */
+const kindOf=c=>c.st==='expired'?'expired':c.st==='soon'?'soon':c.payment!=='Paid'?'pay':c.fixed?'':'soon';
+
+/* Messages go by WhatsApp, by text or by email, as the owner picked in Settings. The owner always presses send. */
+const SMS_ICON='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M4 5h16v11H10l-4 4v-4H4zM8.500 10.500h.1M12 10.500h.1M15.500 10.500h.1"/></svg>';
+const MAIL_ICON='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><rect x="3" y="5.500" width="18" height="13" rx="2"/><path d="M3.500 7l8.500 6 8.500-6"/></svg>';
+const WAYS={WhatsApp:{icon:WA_ICON,app:'WhatsApp',cls:''},Text:{icon:SMS_ICON,app:'your messages app',cls:' via'},Email:{icon:MAIL_ICON,app:'your email app',cls:' via'}};
+const sendBy=()=>WAYS[S.settings.sendBy]?S.settings.sendBy:'WhatsApp';
+const mailTo=e=>encodeURIComponent(e).replace('%40','@');
+/* Somebody without an email address still gets the message another way. */
+const howFor=c=>{const h=sendBy();return h==='Email'&&!c.email?S.settings.country==='US'?'Text':'WhatsApp':h};
+function sendLink(c,text,how=howFor(c)){
+  const plain=text.replace(/\*([^*\n]+)\*/g,'$1'),w=WAYS[how]; // the stars are WhatsApp's way to write bold
+  const href=how==='WhatsApp'?waUrl(c.phone,text):how==='Text'?'sms:+'+phoneOf(c.phone)+'?&body='+encodeURIComponent(plain):'mailto:'+mailTo(c.email)+'?subject='+encodeURIComponent(G())+'&body='+encodeURIComponent(plain);
+  return{...w,how,attrs:'href="'+esc(href)+'"'+(how==='WhatsApp'?' target="_blank" rel="noopener"':'')};
+}
 function waBtn(c,kind,label,sm=true){
-  const sent=c.reminded===tdy()&&kind!=='welcome';
-  return '<a class="btn wa'+(sm?' sm':'')+(sent?' done':'')+'" target="_blank" rel="noopener" href="'+esc(waUrl(c.phone,msg(kind,c)))+'"'+(kind==='welcome'?'':' data-remind="'+esc(c.id)+'"')+'>'+WA_ICON+esc(sent?'Sent today':label)+'</a>';
+  const sent=c.reminded===tdy()&&kind!=='welcome',l=sendLink(c,msg(kind,c));
+  return '<a class="btn wa'+(sm?' sm':'')+l.cls+(sent?' done':'')+'" '+l.attrs+(kind==='welcome'?'':' data-remind="'+esc(c.id)+'"')+'>'+l.icon+esc(sent?'Sent today':label)+'</a>';
+}
+/* The same reminder by the other ways, for when the usual one does not reach them. */
+function otherWays(c,kind){
+  const ways=['Text','WhatsApp','Email'].filter(h=>h!==howFor(c)&&(h!=='Email'||c.email)&&(h!=='Text'||!inIndia()));
+  return ways.length?'<p class="full ways">Or send it by '+ways.map(h=>'<a '+sendLink(c,msg(kind,c),h).attrs+' data-remind="'+esc(c.id)+'">'+(h==='WhatsApp'?h:h.toLowerCase())+'</a>').join(' or ')+'</p>':'';
 }
 
 /* ---------- report ---------- */
@@ -97,7 +127,7 @@ function stats(){
   const cs=all();
   const active=cs.filter(c=>c.days>=0),soon=cs.filter(c=>c.st==='soon').sort((a,b)=>a.days-b.days),
     expired=cs.filter(c=>c.st==='expired').sort((a,b)=>b.days-a.days),pending=cs.filter(c=>c.payment!=='Paid');
-  const due=pending.reduce((a,c)=>a+c.amount,0);
+  const due=pending.reduce((a,c)=>a+owing(c),0);
   const m=tdy().slice(0,7);const collected=cs.filter(c=>c.payment==='Paid'&&String(c.paidOn).slice(0,7)===m).reduce((a,c)=>a+c.amount,0);
   const joined=cs.filter(c=>String(c.created).slice(0,7)===m).length;
   return{cs,active,soon,expired,pending,due,collected,joined};
@@ -105,7 +135,7 @@ function stats(){
 function reportText(){
   const s=stats();const L=['*'+G()+' · Daily report*',nice(tdy()),'','Active members: '+s.active.length,'Ending in '+rd()+' days: '+s.soon.length,'Expired: '+s.expired.length,'Payment pending: '+s.pending.length+' ('+cur()+money(s.due)+')'];
   if(s.soon.length){L.push('','*Send renew reminders to:*');s.soon.forEach(c=>L.push('• '+c.name+' ('+c.plan+') ends '+when(c.days)+' · '+fmtPhone(c.phone)))}
-  if(s.pending.length){L.push('','*Collect payment from:*');s.pending.slice(0,15).forEach(c=>L.push('• '+c.name+' · '+cur()+money(c.amount)+' · '+fmtPhone(c.phone)))}
+  if(s.pending.length){L.push('','*Collect payment from:*');s.pending.slice(0,15).forEach(c=>L.push('• '+c.name+' · '+cur()+money(owing(c))+' · '+fmtPhone(c.phone)))}
   return L.join('\n');
 }
 
@@ -116,8 +146,8 @@ function paged(key,items,draw){
   const n=shown[key]||PAGE;
   return items.slice(0,n).map(draw).join('')+(items.length>n?'<button class="btn block more" data-more="'+key+'">Show more ('+(items.length-n)+')</button>':'');
 }
-function row(c,right){return '<button class="row" data-open="'+esc(c.id)+'"><span class="av '+c.st+'">'+esc(initials(c.name))+'</span><span class="who"><b>'+esc(c.name)+'</b><span>'+(isT()?esc(T.slotText(c)):esc(c.plan)+' · till '+esc(short(c.expiry)))+'</span></span>'+(right||'<span class="tags">'+stPill(c)+payPill(c)+'</span>')+'</button>'}
-function remRow(c,kind,label){return '<div class="row"><span class="av '+c.st+'">'+esc(initials(c.name))+'</span><button class="who" style="background:none;border:0;padding:0;text-align:left" data-open="'+esc(c.id)+'"><b>'+esc(c.name)+'</b><span>'+esc(kind==='pay'?cur()+money(c.amount)+' · '+c.plan:left(c)+' · '+short(c.expiry))+'</span></button>'+waBtn(c,kind,label)+'</div>'}
+function row(c,right){return '<button class="row" data-open="'+esc(c.id)+'"><span class="av '+c.st+'">'+esc(initials(c.name))+'</span><span class="who"><b>'+esc(c.name)+'</b><span>'+(isT()?esc(T.slotText(c)):esc(c.plan)+(c.st==='active'&&c.fixed?'':' · till '+esc(short(endOf(c)))))+'</span></span>'+(right||'<span class="tags">'+stPill(c)+payPill(c)+'</span>')+'</button>'}
+function remRow(c,kind,label){return '<div class="row"><span class="av '+c.st+'">'+esc(initials(c.name))+'</span><button class="who" style="background:none;border:0;padding:0;text-align:left" data-open="'+esc(c.id)+'"><b>'+esc(c.name)+'</b><span>'+esc(kind==='pay'?cur()+money(owing(c))+' · '+c.plan:left(c)+' · '+short(c.expiry))+'</span></button>'+waBtn(c,kind,label)+'</div>'}
 
 /* A bumper plate with the gym's own name on it. The bright ring splits members into active, ending soon and expired. */
 const plate=s=>plateOf({top:G(),bottom:'ACTIVE MEMBERS',n:s.active.length,label:s.active.length+' active members',parts:[[s.active.length-s.soon.length,'#fff'],[s.soon.length,'#ffc24d'],[s.expired.length,'#ff8fa0']]});
@@ -158,9 +188,10 @@ V.home=()=>{
       <a class="hstat" href="#reminders" style="--c:#8aa2ff"><b data-n="${s.pending.length}">${s.pending.length}</b><span>Unpaid</span></a>
     </div>
   </section>
+  ${CL.homeCards()}
   <div class="grid two">
     <section class="card"><h2>Renew reminders <small>${s.soon.length} due</small></h2>
-      <p class="sub">Members whose plan ends in the next ${rd()} days. Tap WhatsApp to send a ready message.</p>
+      <p class="sub">Members whose plan ends in the next ${rd()} days. ${sendBy()==='WhatsApp'?'Tap WhatsApp':'Tap Remind'} to send a ready message.</p>
       <div class="list">${s.soon.map(c=>remRow(c,'soon','Remind')).join('')||'<p class="empty">Nobody ends in the next '+rd()+' days.</p>'}</div>
     </section>
     <section class="card"><h2>Today's report <small>for the owner</small></h2>
@@ -176,12 +207,12 @@ V.home=()=>{
   </div>
   ${AT.homeCard()}
   <section class="card" style="margin-top:16px"><h2>Recently added <small><a href="#members">See all</a></small></h2>
-    <div class="mgrid">${s.cs.slice().sort((a,b)=>String(b.created).localeCompare(String(a.created))).slice(0,4).map(c=>row(c)).join('')||'<p class="empty">No members yet. Tap + to add your first one.</p>'}</div>
+    <div class="mgrid">${s.cs.slice().sort((a,b)=>String(b.created).localeCompare(String(a.created))).slice(0,4).map(c=>row(c)).join('')||'<p class="empty">No members yet. Tap + to add your first one.</p>'+CL.importHint()}</div>
   </section>`;
 };
 V.members=()=>{
-  const cs=all();const n={all:cs.length,active:cs.filter(c=>c.st==='active').length,soon:cs.filter(c=>c.st==='soon').length,expired:cs.filter(c=>c.st==='expired').length,unpaid:cs.filter(c=>c.payment!=='Paid').length};
-  const F=[['all','All'],['active','Active'],['soon','Ending soon'],['expired',isT()?'To renew':'Expired'],['unpaid','Unpaid']];
+  const cs=all();const n={all:cs.length,active:cs.filter(c=>c.st==='active').length,soon:cs.filter(c=>c.st==='soon').length,expired:cs.filter(c=>c.st==='expired').length,unpaid:cs.filter(c=>c.payment!=='Paid').length,frozen:cs.filter(c=>c.st==='frozen').length};
+  const F=[['all','All'],['active','Active'],...(n.frozen||filter==='frozen'?[['frozen','Frozen']]:[]),['soon','Ending soon'],['expired',isT()?'To renew':'Expired'],['unpaid','Unpaid']];
   return `<h1>${One()}s</h1>
   <div class="search" style="margin-top:14px"><input id="q" type="search" placeholder="Search name or phone" value="${esc(query)}" autocomplete="off" aria-label="Search ${one()}s"></div>
   <div class="chips"><i class="ink-pill"></i>${F.map(f=>'<button class="chip" data-f="'+f[0]+'" aria-pressed="'+(filter===f[0])+'">'+f[1]+'<em>'+n[f[0]]+'</em></button>').join('')}</div>
@@ -199,22 +230,24 @@ function memberList(){
 function addCard(){
   const c=editId?S.clients.find(x=>x.id===editId):null;
   form=form||{plan:c?c.plan:(S.plans[0]||{}).name,start:c?c.start:tdy(),payment:c?c.payment:'Paid'};
+  form.rolling??=c?!!c.rolling:rollsBefore();
   const d=form.draft; // what was typed before the card was closed, or before a save that failed
   const plans=plansFor(c),plan=plans.find(p=>p.name===form.plan)||plans[0]||{months:1,price:0};
-  const ph=d?d.phone:c?localPhone(c.phone,S.settings.cc||'91'):'',note=d?d.notes:c?c.notes:'';
+  const ph=d?d.phone:c?localPhone(c.phone,S.settings.cc||'91'):'',note=d?d.notes:c?c.notes:'',mail=d?d.email||'':c&&c.email||'';
   openSheet(`<form id="f" class="mini" novalidate>
     <div class="mini-top"><h2>${(c?'Edit ':'New ')+one()}</h2><button class="x" type="button" data-act="close" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
     <div class="group">
       <label class="cell" for="f-name"><span>Name</span><input id="f-name" name="name" required autocomplete="off" autocapitalize="words" enterkeyhint="next" placeholder="Rahul Verma" value="${esc(d?d.name:c?c.name:'')}"></label>
-      <label class="cell" for="f-phone"><span>WhatsApp</span><i>+${esc(S.settings.cc||'91')}</i><input id="f-phone" name="phone" type="tel" inputmode="numeric" maxlength="20" required placeholder="${inIndia()?'10-digit mobile':'Mobile number'}" value="${esc(ph)}"></label>
+      <label class="cell" for="f-phone"><span>${inIndia()?'WhatsApp':'Mobile'}</span><i>+${esc(S.settings.cc||'91')}</i><input id="f-phone" name="phone" type="tel" inputmode="numeric" maxlength="20" required placeholder="${inIndia()?'10-digit mobile':'Mobile number'}" value="${esc(ph)}"></label>
+      ${!inIndia()||mail||sendBy()==='Email'?'<label class="cell" for="f-email"><span>Email</span><input id="f-email" name="email" type="email" inputmode="email" autocomplete="off" autocapitalize="none" maxlength="200" placeholder="If you have it" value="'+esc(mail)+'"></label>':''}
     </div>
     <div class="mini-plans" role="group" aria-label="Plan" style="--c:${Math.min(4,plans.length||1)}">${plans.map(p=>'<button type="button" data-plan="'+esc(p.name)+'" aria-pressed="'+(p.name===form.plan)+'"><b>'+esc(p.name)+'</b><span>'+esc(cur())+money(p.price)+'</span></button>').join('')}</div>
     ${isT()?T.form.fields(c,form):''}
     <div class="group half">
       <label class="cell up" for="f-start"><span>Starts</span><input id="f-start" name="start" type="date" required value="${esc(form.start)}"></label>
-      <label class="cell up" for="f-amount"><span>Amount (${esc(cur())})</span><input id="f-amount" name="amount" type="number" inputmode="numeric" min="0" value="${esc(d?d.amount:c&&c.plan===form.plan?c.amount:plan.price)}"></label>
+      <label class="cell up" for="f-amount"><span>Amount (${esc(cur())})</span><input id="f-amount" name="amount" type="number" inputmode="${digits()}" step="any" min="0" value="${esc(d?d.amount:c&&c.plan===form.plan?c.amount:plan.price)}"></label>
     </div>
-    <div class="group"><button class="cell" type="button" role="switch" id="f-paid" aria-checked="${form.payment==='Paid'}"><span id="f-paidt"></span><em class="tog"></em></button></div>
+    <div class="group"><button class="cell" type="button" role="switch" id="f-paid" aria-checked="${form.payment==='Paid'}"><span id="f-paidt"></span><em class="tog"></em></button>${!inIndia()||form.rolling?'<button class="cell" type="button" role="switch" id="f-roll" aria-checked="'+form.rolling+'"><span>Renews by itself</span><em class="tog"></em></button>':''}</div>
     <label class="group" id="notebox" for="f-notes"${note?'':' hidden'}><textarea id="f-notes" name="notes" rows="2" aria-label="Notes" placeholder="${isT()?'Goal, injury, anything to remember':'Goal, trainer, timing…'}">${esc(note)}</textarea></label>
     <div class="mini-end"><span id="sum"></span><button type="button" id="addnote"${note?' hidden':''}>Add a note</button></div>
     ${isT()?'<p class="sub chg-note" id="f-clash" hidden></p>':''}
@@ -223,6 +256,10 @@ function addCard(){
   </form>`,'pop');
   bindForm();
 }
+const digits=()=>inIndia()?'numeric':'decimal';
+/* A gym that lets one membership run on usually does so for the next one too. */
+const ROLLS='gymos-rolls';
+const rollsBefore=()=>{try{return!inIndia()&&localStorage.getItem(ROLLS)==='1'}catch(e){return false}};
 /* A member keeps the plan they joined on, even if it was changed or removed since. */
 function plansFor(c){
   if(!c||!c.months||!c.plan)return S.plans;
@@ -230,8 +267,10 @@ function plansFor(c){
   return own?S.plans.map(p=>p===own?{...p,months:c.months}:p):[{name:c.plan,months:c.months,price:c.amount},...S.plans];
 }
 function updSum(){
-  const plans=plansFor(S.clients.find(x=>x.id===editId)),p=plans.find(p=>p.name===form.plan)||plans[0]||{months:1};
-  $('#sum').innerHTML='Valid till <b>'+esc(nice(addMonths($('#f-start').value||tdy(),p.months)))+'</b>';
+  const c=S.clients.find(x=>x.id===editId),plans=plansFor(c),p=plans.find(p=>p.name===form.plan)||plans[0]||{months:1};
+  const from=$('#f-start').value||tdy(),end=samePeriod(c,from,p.months)?c.expiry:addMonths(from,p.months),roll=$('#f-roll');
+  if(roll)roll.hidden=!!p.sessions; // a pack of sessions ends when it is used up
+  $('#sum').innerHTML=roll&&!p.sessions&&form.rolling?'Renews on <b>'+esc(nice(addDays(end,1)))+'</b>':'Valid till <b>'+esc(nice(end))+'</b>';
   $('#f-paidt').textContent=form.payment==='Paid'?'Paid':'Not paid yet';
 }
 /* An empty list says why it is empty and who comes next. */
@@ -242,18 +281,22 @@ function nobodyDue(){
 }
 V.reminders=()=>{
   const s=stats();const recent=s.expired.filter(c=>c.days>=-30);
-  return `<h1>Reminders</h1><p class="sub" style="margin:8px 0 16px">Each button opens WhatsApp with a clear message already typed. You just press send.</p>
-  ${toRemind().length>1?'<button class="btn wa block" data-act="queue" style="margin-bottom:12px;min-height:54px">'+WA_ICON+'Remind all '+toRemind().length+', one after another</button>':''}
+  return `<h1>Reminders</h1><p class="sub" style="margin:8px 0 16px">Each button opens ${WAYS[sendBy()].app} with a clear message already typed. You just press send.</p>
+  ${toRemind().length>1?'<button class="btn wa block'+WAYS[sendBy()].cls+'" data-act="queue" style="margin-bottom:12px;min-height:54px">'+WAYS[sendBy()].icon+'Remind all '+toRemind().length+', one after another</button>':''}
   ${alertCard()}
   <div class="grid" style="margin-top:0">
+  ${CL.remindCards()}
   <section class="card"><h2>Ending in ${rd()} days <small>${s.soon.length}</small></h2><div class="list">${s.soon.map(c=>remRow(c,'soon','Remind')).join('')||nobodyDue()}</div></section>
   <section class="card"><h2>Payment pending <small>${esc(cur())}${money(s.due)}</small></h2><div class="list">${paged('pending',s.pending,c=>remRow(c,'pay','Ask'))||'<p class="empty">Everyone has paid.</p>'}</div></section>
   <section class="card"><h2>Expired, last 30 days <small>${recent.length}</small></h2><div class="list">${paged('expired',recent,c=>remRow(c,'expired','Win back'))||'<p class="empty">No recent expiries.</p>'}</div></section>
   </div>`;
 };
+/* The owner's own report goes the way their messages go. */
+const me=()=>({phone:S.settings.ownerPhone,email:S.settings.ownerEmail}),ownerWay=()=>howFor(me());
+const reportBtn=()=>{const l=sendLink(me(),reportText());return '<a class="btn wa'+l.cls+'" '+l.attrs+'>'+l.icon+({WhatsApp:'Send to my WhatsApp',Text:'Text it to me',Email:'Email it to me'})[l.how]+'</a>'};
 V.report=()=>{
   const s=stats();const tot=Math.max(1,s.cs.length);const B=[['Active',s.active.length,'#2f56e8'],['Ending soon',s.soon.length,'#ec4a22'],['Expired',s.expired.length,'#c8102e'],['Unpaid',s.pending.length,'#e0a100']];
-  return `<h1>Daily report</h1><p class="sub" style="margin:8px 0 16px">${esc(nice(tdy()))} · send it to your WhatsApp in one tap</p>
+  return `<h1>Daily report</h1><p class="sub" style="margin:8px 0 16px">${esc(nice(tdy()))} · send it to your ${ownerWay()==='WhatsApp'?'WhatsApp':ownerWay()==='Text'?'phone':'email'} in one tap</p>
   <div class="grid two" style="margin-top:0">
     <section class="card"><h2>Members <small>${s.cs.length} total</small></h2>
       <div class="bars">${B.map(b=>'<div class="bar"><span>'+b[0]+'</span><div><i style="width:'+(b[1]/tot*100).toFixed(1)+'%;--c:'+b[2]+'"></i></div><b>'+b[1]+'</b></div>').join('')}</div>
@@ -263,7 +306,7 @@ V.report=()=>{
     <section class="card"><h2>Message to owner</h2>
       <pre class="rep" id="rep">${esc(reportText())}</pre>
       <div class="actions">
-        ${S.settings.ownerPhone?'<a class="btn wa" target="_blank" rel="noopener" href="'+esc(waUrl(S.settings.ownerPhone,reportText()))+'">'+WA_ICON+'Send to my WhatsApp</a>':'<a class="btn" href="#settings">Add your WhatsApp number</a>'}
+        ${S.settings.ownerPhone?reportBtn():'<a class="btn" href="#settings">Add your WhatsApp number</a>'}
         <button class="btn" id="copy" type="button">Copy</button>
       </div>
     </section>
@@ -313,42 +356,43 @@ function closeSheet(){
 }
 /* Everyone who still has to pay: ask on WhatsApp, or tick them off once the money is in. */
 function collectRow(c){
-  return '<div class="row"><button class="who" data-open="'+esc(c.id)+'"><b>'+esc(c.name)+'</b><span>'+esc(cur()+money(c.amount)+' · '+c.plan)+'</span></button>'+
+  return '<div class="row"><button class="who" data-open="'+esc(c.id)+'"><b>'+esc(c.name)+'</b><span>'+esc(cur()+money(owing(c))+' · '+c.plan)+'</span></button>'+
     callBtn(c,'sm round','')+waBtn(c,'pay','Ask').replace('Sent today','Sent')+'<button class="btn sm" data-act="got" data-id="'+esc(c.id)+'" aria-label="Mark '+esc(c.name)+' as paid">Paid</button></div>';
 }
 function collect(){
   const s=stats(),n=s.pending.length;
   openSheet('<div class="collect"><h2>Collect payments</h2>'+(n?
-    '<p class="sub">'+cur()+money(s.due)+' from '+people(n)+'. Ask opens WhatsApp with the message ready.</p><div class="list">'+paged('collect',s.pending.sort((a,b)=>b.amount-a.amount),collectRow)+'</div>':
+    '<p class="sub">'+cur()+money(s.due)+' from '+people(n)+'. Ask opens '+WAYS[sendBy()].app+' with the message ready.</p><div class="list">'+paged('collect',s.pending.sort((a,b)=>owing(b)-owing(a)),collectRow)+'</div>':
     barbell('rack')+'<p class="empty">Everyone has paid.</p>')+'<button class="btn block" data-act="close">Done</button></div>');
 }
 /* How far the plan has run, from its first day to its last. */
 function ranFor(c){
   const total=Math.max(1,Math.round((pd(c.expiry)-pd(c.start))/864e5)+1),used=Math.min(total,Math.max(0,total-c.days-1));
   return '<div class="span '+c.st+'"><div class="track" role="img" aria-label="'+used+' of '+total+' days used"><i style="width:'+(used/total*100).toFixed(1)+'%"></i></div>'+
-    '<div><span>Started<b>'+esc(nice(c.start))+'</b></span><span>Valid till<b>'+esc(nice(c.expiry))+'</b></span></div></div>';
+    '<div><span>'+(c.rolling?'This period':'Started')+'<b>'+esc(nice(c.start))+'</b></span><span>'+(c.leaving?'Last day':c.rolling?'Renews':'Valid till')+'<b>'+esc(nice(c.leaving?endOf(c):c.rolling?addDays(c.expiry,1):c.expiry))+'</b></span></div></div>';
 }
 function member(id,justPaid){
   if(isT())return T.member(id,justPaid);
   const c=info(S.clients.find(x=>x.id===id)||{});if(!c.id)return;
-  const k=kindOf(c),calm=c.st==='active'&&c.payment==='Paid'; // nothing to ask for yet, so the reminder is a small button
+  const k=kindOf(c),calm=c.payment==='Paid'&&(c.st==='active'||!k); // nothing to ask for yet, so the reminder is a small button
   openSheet(`<div style="display:flex;gap:12px;align-items:center"><span class="av ${c.st}" style="width:52px;height:52px;font-size:18px">${esc(initials(c.name))}</span>
     <div class="who"><h2 style="font-size:24px">${esc(c.name)}</h2><span>${esc(fmtPhone(c.phone))}</span></div></div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:12px">${stPill(c)}${justPaid?payPill(c).replace('p-paid','p-paid stamp'):payPill(c)}</div>
     ${quick(c)}${ranFor(c)}
     <dl class="dl"><dt>Plan</dt><dd>${esc(c.plan)}</dd>
-    <dt>Amount</dt><dd>${esc(cur()+money(c.amount))}</dd>${c.paidOn?'<dt>Paid on</dt><dd>'+esc(nice(c.paidOn))+'</dd>':''}${c.reminded?'<dt>Last reminder</dt><dd>'+esc(nice(c.reminded))+'</dd>':''}${AT.memberLines(c)}${c.notes?'<dt>Notes</dt><dd>'+esc(c.notes)+'</dd>':''}</dl>
+    <dt>Amount</dt><dd>${esc(cur()+money(c.amount))}</dd>${c.owed>1?'<dt>Owes now</dt><dd>'+esc(cur()+money(owing(c)))+'</dd>':''}${c.paidOn?'<dt>Paid on</dt><dd>'+esc(nice(c.paidOn))+'</dd>':''}${c.reminded?'<dt>Last reminder</dt><dd>'+esc(nice(c.reminded))+'</dd>':''}${CL.memberLines(c)}${AT.memberLines(c)}${c.notes?'<dt>Notes</dt><dd>'+esc(c.notes)+'</dd>':''}</dl>
     <div class="sact">
-      ${calm?'':'<div class="full">'+waBtn(c,k,k==='expired'?'Send win-back message':k==='pay'?'Send payment reminder':'Send renewal reminder',false).replace('class="btn wa','class="btn wa block')+'</div>'}
+      ${calm?'':'<div class="full">'+waBtn(c,k,k==='expired'?'Send win-back message':k==='pay'?'Send payment reminder':'Send renewal reminder',false).replace('class="btn wa','class="btn wa block')+'</div>'+otherWays(c,k)}
       ${c.payment!=='Paid'?'<button class="btn ink" data-act="paid" data-id="'+esc(c.id)+'">Mark as paid</button>':''}
-      <button class="btn hot${c.payment!=='Paid'?'':' full'}" data-act="renew" data-id="${esc(c.id)}">Renew plan</button>
-      ${calm?waBtn(c,k,'Send reminder').replace('btn wa sm','btn sm'):''}${waBtn(c,'welcome','Welcome msg').replace('btn wa sm','btn sm'+(calm?'':' full'))}
-      <button class="btn sm full quiet" data-act="del" data-id="${esc(c.id)}" style="color:var(--red)">Delete member</button>
+      <button class="btn hot${c.payment!=='Paid'?'':' full'}" data-act="renew" data-id="${esc(c.id)}">${c.rolling&&c.st!=='expired'?'Change plan':'Renew plan'}</button>
+      ${calm&&k?waBtn(c,k,'Send reminder').replace('btn wa sm','btn sm'):''}${waBtn(c,'welcome','Welcome msg').replace('btn wa sm','btn sm'+(calm&&k?'':' full'))}
+      ${CL.memberButtons(c)}
+      ${helper()?'':'<button class="btn sm full quiet" data-act="del" data-id="'+esc(c.id)+'" style="color:var(--red)">Delete member</button>'}
     </div>`);
 }
 function renew(id){
   const c=info(S.clients.find(x=>x.id===id));let plan=(S.plans.find(p=>p.name===c.plan)||S.plans[0]).name,pay='Paid';const nx=addDays(c.expiry,1);const st=nx>tdy()&&!(isT()&&c.total)?nx:tdy();
-  openSheet(`<h2>Renew ${esc(first(c.name))}'s plan</h2><p class="sub" style="margin-top:6px">Current plan ends ${esc(nice(c.expiry))}.</p>
+  openSheet(`<h2>Renew ${esc(first(c.name))}'s plan</h2><p class="sub" style="margin-top:6px">${c.owed>1?'Still to pay from before: '+esc(cur()+money(owing(c)))+'. Mark it as paid first if the money came in.':'Current '+(c.rolling?'period':'plan')+' ends '+esc(nice(c.expiry))+'.'}</p>
     <div class="plans" style="margin:12px 0">${S.plans.map(p=>'<button type="button" class="plan" data-rplan="'+esc(p.name)+'"><b>'+esc(p.name)+'</b><span>'+esc(cur())+money(p.price)+'</span></button>').join('')}</div>
     ${isT()?T.carryLine(c):''}<label for="r-start">New period starts<input class="in" id="r-start" type="date" value="${esc(st)}"></label>
     <div class="seg" style="margin:12px 0"><button type="button" class="paid" data-rpay="Paid">Paid</button><button type="button" class="pend" data-rpay="Pending">Not paid yet</button></div>
@@ -384,7 +428,7 @@ function render(){
   roll();
 }
 const titles=()=>isT()?T.titles:TITLE;
-const TITLE={home:'Home',members:'Members',reminders:'Reminders',report:'Daily report',settings:'Settings',attendance:'Attendance',connect:'Connect machine'};
+const TITLE={home:'Home',classes:'Classes',online:'Members online',members:'Members',reminders:'Reminders',report:'Daily report',settings:'Settings',attendance:'Attendance',connect:'Connect machine'};
 /* The dark pill behind the chosen filter. */
 function slidePill(move){
   const on=document.querySelector('.chip[aria-pressed=true]'),pill=$('.ink-pill');if(!on||!pill)return;
@@ -398,7 +442,7 @@ function roll(){
     const key=view()+i,to=Number(el.dataset.n),from=seen[key]||0,pre=el.dataset.pre||'';seen[key]=to;
     if(from===to||calm.matches)return;
     const t0=performance.now();
-    const step=t=>{const k=Math.min(1,Math.max(0,(t-t0)/700));el.textContent=pre+money(Math.round(from+(to-from)*(1-(1-k)**3)));if(k<1&&el.isConnected)requestAnimationFrame(step)};
+    const step=t=>{const k=Math.min(1,Math.max(0,(t-t0)/700));el.textContent=pre+money(k<1?Math.round(from+(to-from)*(1-(1-k)**3)):to);if(k<1&&el.isConnected)requestAnimationFrame(step)};
     el.textContent=pre+money(from);requestAnimationFrame(step);
   });
 }
@@ -474,8 +518,9 @@ function saveSure(fn,args){
   waiting++;
   const job=line.then(()=>call(fn,...args)).then(d=>{
     waiting--;
-    if(ME)Object.assign(ME,{gym:d.settings.gym,whatsapp:d.settings.ownerPhone||ME.whatsapp,name:d.settings.owner==='Owner'?ME.name:d.settings.owner});
-    take(d);
+    if(ME&&!ME.staff)Object.assign(ME,{gym:d.settings.gym,whatsapp:d.settings.ownerPhone||ME.whatsapp,name:d.settings.owner==='Owner'?ME.name:d.settings.owner});
+    const{brought,...data}=d;take(data);
+    return d;
   },e=>{
     waiting--;
     if(!waiting&&!gated){S=saved;refresh();if(e.code==='changed')load().catch(()=>{})}
@@ -503,7 +548,7 @@ const gymToday=s=>{try{return new Intl.DateTimeFormat('sv-SE',{timeZone:(s&&s.zo
 function bindForm(){
   const f=$('#f');updSum();if(isT())T.form.bind(f,form,editId);
   /* Closing the card by accident must not lose what was typed. */
-  const keep=()=>{form.start=$('#f-start').value;form.draft={...form.draft,name:$('#f-name').value,phone:$('#f-phone').value,amount:$('#f-amount').value,notes:$('#f-notes').value}};
+  const keep=()=>{form.start=$('#f-start').value;form.draft={...form.draft,name:$('#f-name').value,phone:$('#f-phone').value,amount:$('#f-amount').value,notes:$('#f-notes').value,email:$('#f-email')?.value||''}};
   f.addEventListener('input',()=>{keep();updSum();$('#ferr').hidden=true});
   $('#f-name').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('#f-phone').focus()}};
   const slide=move=>{const on=f.querySelector('.mini-plans [aria-pressed=true]'),box=on&&on.parentNode;if(!on)return;
@@ -512,26 +557,29 @@ function bindForm(){
   f.querySelectorAll('[data-plan]').forEach(b=>b.onclick=()=>{form.plan=b.dataset.plan;const p=plansFor(S.clients.find(x=>x.id===editId)).find(x=>x.name===form.plan);
     f.querySelectorAll('[data-plan]').forEach(x=>x.setAttribute('aria-pressed',x===b));slide(true);$('#f-amount').value=p.price;keep();updSum()});
   $('#f-paid').onclick=()=>{form.payment=form.payment==='Paid'?'Pending':'Paid';$('#f-paid').setAttribute('aria-checked',form.payment==='Paid');keep();updSum()};
+  const roll=$('#f-roll');if(roll)roll.onclick=()=>{form.rolling=!form.rolling;roll.setAttribute('aria-checked',form.rolling);keep();updSum()};
   $('#addnote').onclick=()=>{$('#notebox').hidden=false;$('#addnote').hidden=true;$('#f-notes').focus()};
   f.onsubmit=e=>{e.preventDefault();const err=$('#ferr');err.hidden=true;
-    const data={id:editId,name:$('#f-name').value.trim(),phone:$('#f-phone').value,plan:form.plan,start:$('#f-start').value,amount:$('#f-amount').value,payment:form.payment,notes:$('#f-notes').value,...(isT()?T.form.values(form):{})};
+    const data={id:editId,name:$('#f-name').value.trim(),phone:$('#f-phone').value,plan:form.plan,start:$('#f-start').value,amount:$('#f-amount').value,payment:form.payment,notes:$('#f-notes').value,...($('#f-email')?{email:$('#f-email').value.trim()}:{}),...(roll?{rolling:form.rolling&&!roll.hidden}:{}),...(form.draft&&form.draft.join?{join:form.draft.join}:{}),...(isT()?T.form.values(form):{})};
     if(!data.name||phoneOf(data.phone).length<10||!data.start){const b=$('#save');b.classList.remove('nope');void b.offsetWidth;b.classList.add('nope')}
     if(!data.name){err.textContent='Please enter the client name.';err.hidden=false;$('#f-name').focus();return}
     if(phoneOf(data.phone).length<10){err.textContent=inIndia()?'Please enter a 10-digit WhatsApp number.':'Please enter a valid WhatsApp number.';err.hidden=false;$('#f-phone').focus();return}
+    if(data.email&&!$('#f-email').checkValidity()){err.textContent='Please check the email address.';err.hidden=false;$('#f-email').focus();return}
     if(!data.start){err.textContent='Please pick a starting date.';err.hidden=false;return}
     const odd=isT()&&T.form.problem(form);if(odd){err.textContent=odd;err.hidden=false;return}
     const wasEdit=!!editId;
+    if(!wasEdit&&roll&&!roll.hidden)try{localStorage.setItem(ROLLS,form.rolling?'1':'')}catch(e){}
     if(!wasEdit)data.newId=form.draft&&form.draft.newId?form.draft.newId:'M'+tdy().slice(2).replace(/-/g,'')+'-'+String(100000+crypto.getRandomValues(new Uint32Array(1))[0]%900000);
     const job=run('saveClient',[data],wasEdit?'Changes saved':'');
     const back=e=>{ // open the form again with everything that was typed
       if(gated)return;
-      editId=data.id;form={plan:data.plan,start:data.start,payment:data.payment,draft:data};
+      editId=data.id;form={plan:data.plan,start:data.start,payment:data.payment,rolling:data.rolling,draft:data};
       addCard();const x=$('#ferr');x.textContent='Not saved. '+((e&&e.message)||'Please try again.');x.hidden=false};
     editId='';form=null;
     if(wasEdit){member(data.id);job.catch(back);return}
     const c=info(S.clients.find(x=>x.id===data.newId));
-    openSheet(`${barbell('lift')}<h2>${esc(first(c.name))} is in!</h2><p class="sub" style="margin-top:8px"><span id="saving">Saving to your sheet…</span> ${esc(c.plan)} plan, valid till ${esc(nice(c.expiry))}.</p>
-      <div class="sact"><div class="full">${waBtn(c,'welcome','Send welcome on WhatsApp',false).replace('class="btn wa','class="btn wa block')}</div>
+    openSheet(`${barbell('lift')}<h2>${esc(first(c.name))} is in!</h2><p class="sub" style="margin-top:8px"><span id="saving">Saving to your sheet…</span> ${esc(c.plan)} plan, ${c.rolling?'renews on '+esc(nice(addDays(c.expiry,1))):'valid till '+esc(nice(c.expiry))}.</p>
+      <div class="sact"><div class="full">${waBtn(c,'welcome',howFor(c)==='WhatsApp'?'Send welcome on WhatsApp':'Send welcome message',false).replace('class="btn wa','class="btn wa block')}</div>
       <button class="btn" data-act="add">Add another</button><button class="btn" data-act="close">Done</button></div>`,'pop');
     job.then(()=>{const x=$('#saving');if(x)x.textContent='Saved to your sheet.'},back);
   };
@@ -589,13 +637,13 @@ function startQueue(list=toRemind().map(c=>({id:c.id}))){queue=list;queueAt=-1;q
 function queueNext(){
   let c,q;do{queueAt++;q=queue[queueAt];c=q&&S.clients.find(x=>x.id===q.id)}while(!c&&queueAt<queue.length);
   if(!c){closeSheet();toast('All reminders done');return}
-  c=info(c);const kind=c.st==='expired'?'expired':'soon',text=q.text||msg(kind,c);
+  c=info(c);const kind=kindOf(c)||'soon',text=q.text||msg(kind,c),app=WAYS[howFor(c)].app,open='Open '+(app==='WhatsApp'?app:app.replace('your ',''));
   openSheet(`<div class="queue"><p class="sub" style="margin:0 0 10px">${queueAt+1} of ${queue.length}</p><div class="bar solo"><div><i style="--c:#1fa855;width:${((queueAt+1)/queue.length*100).toFixed(1)}%"></i></div></div>
     <div class="named"><div><h2 style="font-size:26px">${esc(c.name)}</h2><p class="sub" style="margin:6px 0 14px">${esc(q.sub||c.plan+' · '+left(c))}</p></div>${callBtn(c)}</div>
     <pre class="rep" style="background:var(--card)">${esc(text)}</pre>
-    <div class="sact"><div class="full">${q.text?T.wa(c,text,'Open WhatsApp',q.key,'block'):waBtn(c,kind,'Open WhatsApp',false).replace('class="btn wa','class="btn wa block')}</div>
+    <div class="sact"><div class="full">${q.text?T.wa(c,text,open,q.key,'block'):waBtn(c,kind,open,false).replace('class="btn wa','class="btn wa block')}</div>
     <button class="btn" data-act="close">Stop</button><button class="btn" data-act="skip">Skip</button></div>
-    <p class="sub" style="margin:12px 0 0">Press send in WhatsApp, then come back here for the next one.</p></div>`);
+    <p class="sub" style="margin:12px 0 0">Press send in ${app}, then come back here for the next one.</p></div>`);
 }
 
 /* ---------- morning alert on this phone ---------- */
@@ -614,7 +662,7 @@ function alertBlocked(){
   return Notification.permission==='denied'?'Notifications are blocked for GymOS. Tap the icon beside the web address, open Permissions or Site settings, and allow Notifications. Then come back here.':'';
 }
 function alertCard(){
-  if(MODE!=='api')return '';
+  if(MODE!=='api'||helper())return '';
   const at=reportAt(),why=alertBlocked();
   const card=(text,button='')=>'<div class="card alerts"><div><b>Morning alert</b><span>'+text+'</span></div>'+button+'</div>';
   if(why)return card(why);
@@ -648,9 +696,11 @@ if(canAlert)phonePush().then(s=>{if(s){alertsOn=true;if(alertPage())refresh()}})
 
 /* ---------- account, setup and plans ---------- */
 
-const perMonth=p=>p.months>1?cur()+money(Math.round(p.price/p.months))+' a month':'One month';
+/* What GymOS costs is in the money of the owner's country, which need not be the money in their sheet. */
+const cash=()=>ME.money||{currency:'INR',cur:'₹',lang:'en-IN'},price=n=>cash().cur+n.toLocaleString(cash().lang);
+const perMonth=p=>p.months>1?price(Math.round(p.price/p.months))+' a month':'One month';
 const daysText=n=>n+(n===1?' day':' days');
-const ownerName=()=>S.settings.owner&&S.settings.owner!=='Owner'?S.settings.owner:ME?ME.name||'':'';
+const ownerName=()=>ME&&ME.staff?ME.name:S.settings.owner&&S.settings.owner!=='Owner'?S.settings.owner:ME?ME.name||'':'';
 const myInitials=()=>initials(ownerName()||(ME?ME.email:G()));
 const FREE={trial:'Free trial',free:'Free access'};
 /* A paid plan, or free access given by GymOS, can run for months, so it is only counted down near its end. */
@@ -660,9 +710,9 @@ function accountBar(){
   if(!ME)return;
   t.hidden=!onDays();t.textContent=daysText(ME.access.daysLeft)+' left';
 }
-function planList(){return '<div class="price">'+ME.plans.map(p=>'<div class="plan"><span><b>'+esc(p.name)+'</b><span>'+esc(perMonth(p))+'</span></span>'+(ME.billing?'<button class="btn hot" type="button" data-pay="'+esc(p.id)+'">Pay ₹'+esc(money(p.price))+'</button>':'<span class="amt">₹'+esc(money(p.price))+'</span>')+'</div>').join('')+'</div>'}
+function planList(){return '<div class="price">'+ME.plans.map(p=>'<div class="plan"><span><b>'+esc(p.name)+'</b><span>'+esc(perMonth(p))+'</span></span>'+(ME.billing?'<button class="btn hot" type="button" data-pay="'+esc(p.id)+'">Pay '+esc(price(p.price))+'</button>':'<span class="amt">'+esc(price(p.price))+'</span>')+'</div>').join('')+'</div>'}
 const payNote=()=>'<p class="note">Online payment is not open yet. <a href="/contact" target="_blank" rel="noopener">Contact us</a> to keep using GymOS. Everything you saved stays in your Google Sheet.</p>';
-const payFoot=()=>ME.billing?'<p class="note">Pay by UPI, card or net banking through Razorpay. '+(ME.access.ok?'Your new plan starts when your current days end, so you lose nothing by paying early. ':'')+'It does not renew by itself.</p>':payNote();
+const payFoot=()=>ME.billing?'<p class="note">'+(cash().currency==='INR'?'Pay by UPI, card or net banking through Razorpay. ':'Pay by card on the secure page of our payment partner, Dodo Payments. Tax may be added there. ')+(ME.access.ok?'Your new plan starts when your current days end, so you lose nothing by paying early. ':'')+'It does not renew by itself.</p>':payNote();
 
 /* ---------- paying for GymOS ---------- */
 /* The order is remembered for an hour, in case the phone closes the app while the owner is in their UPI app. */
@@ -676,7 +726,8 @@ function pay(b){
   if(paying)return;paying=true;
   const label=b.textContent,all=document.querySelectorAll('[data-pay]'),free=()=>{all.forEach(x=>{x.disabled=false});b.textContent=label};
   all.forEach(x=>{x.disabled=true});b.textContent='Opening…';
-  Promise.all([api('/api/pay/order',{plan:b.dataset.pay}),loadScript('https://checkout.razorpay.com/v1/checkout.js',()=>window.Razorpay,'Could not open the payment page. Check your internet and try again.')]).then(([o])=>{
+  Promise.all([api('/api/pay/order',{plan:b.dataset.pay}),cash().currency==='INR'?loadScript('https://checkout.razorpay.com/v1/checkout.js',()=>window.Razorpay,'Could not open the payment page. Check your internet and try again.'):null]).then(([o])=>{
+    if(o.url){location.href=o.url;return} // abroad the payment page is a page of its own, and comes back here
     keepOrder(o.order);free();closeSheet();
     new Razorpay({key:o.key,order_id:o.order,amount:o.amount,currency:'INR',name:'GymOS',description:o.plan+' plan',image:location.origin+'/icons/icon-192.png',
       prefill:{name:ownerName(),email:ME.email,contact:ME.whatsapp?'+'+ME.whatsapp:''},theme:{color:'#c93a17'},
@@ -696,7 +747,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-pay],[data
 /* The free trial or the plan is about to end: say so once a day. An app left open on the home screen asks again when it comes back to the front. */
 const TOLD='gymos-trial-told';
 function trialNotice(){
-  if(!ME||!ready||gated||paying||document.hidden||!ME.access.ok||$('#scrim').classList.contains('on'))return;
+  if(!ME||helper()||!ready||gated||paying||document.hidden||!ME.access.ok||$('#scrim').classList.contains('on'))return;
   const end=new Date(ME.access.until),n=Math.ceil((end-Date.now())/864e5),day=ymd(new Date());
   if(n<1){ // it ended while the app was open: the account's answer brings up the plans screen
     if(Date.now()-(trialNotice.asked||0)>6e4){trialNotice.asked=Date.now();start()}
@@ -730,7 +781,7 @@ function sidePanel(){
   const top='<div class="side-top"><div><h2>'+esc(name)+'</h2><p>'+esc(ME?ME.email:ownerName())+'</p></div><span class="acts">'+FLIP+CROSS+'</span></div>';
   const go=(attr,n,label,value='')=>'<a class="go" '+attr+'>'+icon(n)+'<span>'+label+'</span>'+(value?'<em>'+esc(value)+'</em>':'')+'</a>';
   const page=(v,n,label)=>go('href="#'+v+'" data-act="close"'+(at===v?' aria-current="page"':''),n,label);
-  openSheet(top+'<div class="menu">'+(gated?'':page('home','home','Dashboard')+page('attendance','finger','Attendance')+(isT()?page('report','chart','Report'):'')+page('settings','gear','Settings'))+
+  openSheet(top+'<div class="menu">'+(gated?'':page('home','home','Dashboard')+page('attendance','finger','Attendance')+(isT()?page('report','chart','Report'):S.classes?page('classes','card','Classes'):'')+page('settings','gear','Settings'))+
     (ME&&ME.sheetUrl?go('href="#" data-go="plans"','card','GymOS plan',myPlan())+(ME.sheetUrl?go('href="'+esc(ME.sheetUrl)+'" target="_blank" rel="noopener"','sheet','Google Sheet'):''):'')+
     (ME&&ME.admin?go('href="/admin"','chart','Admin dashboard'):'')+go('href="/contact" target="_blank" rel="noopener"','help','Help')+'</div><div class="menu end">'+
     (ME?go('href="#" data-go="logout"','out','Sign out'):go('href="/auth/google"','out','Continue with Google'))+'</div>','side');
@@ -746,13 +797,23 @@ const FIELD={
   remindDays:{label:'Remind before plan ends',type:'number',attr:'min="1" max="30" inputmode="numeric"',show:v=>daysText(Number(v)),effect:v=>One()+'s will show up in Reminders '+daysText(Number(v))+' before their plan ends.'},
   lowSessions:{label:'Remind when sessions left',type:'number',attr:'min="1" max="20" inputmode="numeric"',show:v=>v+(Number(v)===1?' session':' sessions'),effect:v=>'Clients will show up in Reminders when '+v+(Number(v)===1?' session is':' sessions are')+' left in their pack.'},
   cancelHours:{label:'Cancel notice',type:'number',attr:'min="0" max="72" inputmode="numeric"',show:v=>Number(v)?v+(Number(v)===1?' hour':' hours'):'No rule',effect:v=>Number(v)?'Your WhatsApp messages will ask clients to tell you '+v+' hours before. You still decide each time if a missed session counts.':'Your WhatsApp messages will not mention a rule.'},
-  reportHour:{label:'Morning alert time',show:v=>hourText(Number(v)),effect:v=>'The morning alert will come at about '+hourText(Number(v))+', India time.'},
+  reportHour:{label:'Morning alert time',show:v=>hourText(Number(v)),effect:v=>'The morning alert will come at about '+hourText(Number(v))+(S.settings.zone&&S.settings.zone!=='Asia/Kolkata'?' where your gym is.':', India time.')},
+  zone:{label:'Time zone',options:()=>{let l=[];try{l=Intl.supportedValuesOf('timeZone')}catch(e){}return [...new Set([setting('zone'),...l])].sort().map(z=>[z,z.replace(/_/g,' ')])},show:v=>String(v).replace(/_/g,' '),effect:()=>'Due dates, the day\'s lists and the morning alert follow this clock.'},
+  sendBy:{label:'Send messages by',options:()=>['WhatsApp','Text','Email'].map(v=>[v,v]),effect:v=>({WhatsApp:'Reminders open WhatsApp with the message ready.',Text:'Reminders open your messages app. Your phone plan may charge for texts.',Email:'Reminders open your email app. Members without an email address are asked another way.'})[v]+' You press send yourself.'},
+  payLink:{label:'Payment link',type:'url',attr:'maxlength="500" inputmode="url" autocapitalize="none" placeholder="https://"',empty:true,note:'The page where members pay you, such as a Stripe payment link, PayPal.Me or Square. Write {amount} where the amount belongs, if your link can take one.',show:v=>v?String(v).replace(/^https:\/\//,''):'',effect:v=>v?'It is added to payment and renewal messages.':'Messages will not carry a payment link any more.'},
+  unit:{label:'Weight in',options:()=>[['kg','kg'],['lb','lb']],effect:()=>'Weights already saved are shown in the new unit. Your sheet always keeps kg.'},
+  waiver:{label:'Waiver',area:true,empty:true,note:'The text new members must agree to and sign with their name. Ask somebody who knows your local law to check it.',show:v=>v?String(v).slice(0,60)+(String(v).length>60?'…':''):'',effect:v=>v?'New members sign this wording from now on. Every wording is kept in your sheet.':'New members will not be asked to sign anything.'},
+  bookDays:{label:'Days',days:true,effect:()=>'Clients can book on these days.'},
+  bookHours:{label:'Hours',hours:true,effect:()=>'Clients can book inside these hours.'},
+  bookMins:{label:'Session length',type:'number',attr:'min="15" max="240" inputmode="numeric"',show:v=>v+' minutes',effect:v=>'Free times are offered every '+v+' minutes.'},
 };
 /* A number without its country code gets the gym's, as on the server. */
 const phoneOf=v=>fullPhone(v,S.settings.cc||'91');
 const inIndia=()=>(S.settings.cc||'91')==='91';
+/* Somebody who helps at the desk, signed in with their own account. */
+const helper=()=>!!(ME&&ME.staff);
 const showField=(k,v)=>FIELD[k].show?FIELD[k].show(v):String(v??'');
-const setting=k=>k==='remindDays'?rd():k==='lowSessions'?S.settings.lowSessions??2:k==='cancelHours'?S.settings.cancelHours??12:k==='owner'?ownerName():S.settings[k]??'';
+const setting=k=>k==='zone'?S.settings.zone||'Asia/Kolkata':k==='sendBy'?sendBy():k==='remindDays'?rd():k==='lowSessions'?S.settings.lowSessions??2:k==='cancelHours'?S.settings.cancelHours??12:k==='owner'?ownerName():S.settings[k]??'';
 const fieldLine=k=>setLine('data-field="'+k+'"',FIELD[k].label,showField(k,setting(k))||'Add');
 const inPlan=p=>isT()?(p.sessions?p.sessions+(p.sessions===1?' session':' sessions'):'Not counted')+', ':'';
 const planLine=p=>inPlan(p)+daysMonths(p.months)+' · '+cur()+money(p.price);
@@ -769,45 +830,61 @@ function alertLine(){
 }
 function settingsList(){
   const [sw,why]=alertLine(),link=(href,label,value='',sub='')=>setLine('href="'+esc(href)+'" target="_blank" rel="noopener"',label,value,sub,'a');
-  return group(isT()?'You':'Gym',['gym','owner','ownerPhone'].map(fieldLine))+
+  const help=group('Help',[link('/contact','Contact us'),link('/privacy','Privacy policy'),link('/terms','Terms')])+
+    '<div class="sets"><'+(ME?'button type="button" data-go="logout"':'a href="/auth/google"')+' class="set leave">'+(ME?'Sign out</button>':'Continue with Google</a>')+'</div>';
+  if(helper())return group('Account',['<div class="set plain"><span>Signed in as</span><b>'+esc(ME.email)+'</b></div>'],'You help at '+esc(G())+'. Plans, prices and settings are changed by the owner.')+CL.settings()+help;
+  return group(isT()?'You':'Gym',['gym','owner','ownerPhone',...(inIndia()?[]:['zone']),...(isT()?['unit']:[])].map(fieldLine))+
     group('Plans and prices',[...S.plans.map((p,i)=>setLine('data-editplan="'+i+'"',p.name,cur()+money(p.price),inPlan(p)+daysMonths(p.months)+', '+people(onPlan(p.name)))),
       ...(S.plans.length<12?['<button class="set add-plan" type="button" data-editplan="new"><span>Add a plan</span></button>']:[])])+
-    group('Reminders',[...['remindDays',...(isT()?['lowSessions','cancelHours']:[]),'reportHour'].map(fieldLine),sw],why)+
-    group('Biometric machine',[setLine('href="#attendance"',AT.has()?'Attendance and machines':'Connect a machine','','Fingerprint or face check-ins','a')])+
+    group('Reminders',[...['sendBy','payLink','remindDays',...(isT()?['lowSessions','cancelHours']:[]),'reportHour'].map(fieldLine),sw],why)+
+    CL.settings()+
+    (noMachines()?'':group('Biometric machine',[setLine('href="#attendance"',AT.has()?'Attendance and machines':'Connect a machine','','Fingerprint or face check-ins','a')]))+
     (ME?group('Account',['<div class="set plain"><span>Google account</span><b>'+esc(ME.email)+'</b></div>',
-      setLine('data-go="plans"','GymOS plan',myPlan(),(FREE[ME.access.status]?'Ends ':'Paid until ')+planUntil()),link(ME.sheetUrl,'Google Sheet')]):'')+
-    group('Help',[link('/contact','Contact us'),link('/privacy','Privacy policy'),link('/terms','Terms')])+
-    '<div class="sets"><'+(ME?'button type="button" data-go="logout"':'a href="/auth/google"')+' class="set leave">'+(ME?'Sign out</button>':'Continue with Google</a>')+'</div>';
+      setLine('data-go="plans"','GymOS plan',myPlan(),(FREE[ME.access.status]?'Ends ':'Paid until ')+planUntil()),link(ME.sheetUrl,'Google Sheet')]):'')+help;
 }
+/* Fingerprints have strict laws of their own in the UK and in several US states, so GymOS leaves those machines out there. */
+const noMachines=()=>['GB','US'].includes(S.settings.country);
 V.settings=()=>'<h1>Settings</h1><div class="settings">'+settingsList()+'</div>';
-const T=trainerApp({callBtn,quick,state:()=>S,on:isT,view,esc,nice,short,first,initials,money,cur,tdy,rd,when,all,openSheet,closeSheet,run,tryRun,toast,render,refresh,$,WA_ICON,waUrl,waBtn,row,remRow,paged,plateOf,popTop:t=>popTop(t),
+const T=trainerApp({sendLink,otherWays,sendBy,WAYS,payLine,para,owing,helper,homeCards:()=>CL.homeCards(),remindCards:()=>CL.remindCards(),memberExtras:c=>CL.memberButtons(c),clubLines:c=>CL.memberLines(c),callBtn,quick,state:()=>S,on:isT,view,esc,nice,short,first,initials,money,cur,tdy,rd,when,all,openSheet,closeSheet,run,tryRun,toast,render,refresh,$,WA_ICON,waUrl,waBtn,row,remRow,paged,plateOf,popTop:t=>popTop(t),
   refuse:(...a)=>refuse(...a),DAY,pd,fmtPhone,startQueue:l=>startQueue(l),queueNext:()=>queueNext(),alertCard:()=>alertCard(),payPill,kindOf,daysLeftText,memberLines:c=>AT.memberLines(c),homeCard:()=>AT.homeCard(),more:k=>{shown[k]=(shown[k]||PAGE)+PAGE}});
-const AT=attendanceApp({esc,$,all,one,openSheet,closeSheet,toast,render,view,initials,short,addDays,stPill,payPill,waBtn,paged,isT,left,tdy,api,SK,state:()=>S,demo:MODE==='demo',gates:GATES,gate:c=>gate(c),popTop:t=>popTop(t),refuse:(...a)=>refuse(...a),WA_ICON});
-Object.assign(V,AT.V);
-const TV={...T.V,...AT.V,members:V.members,settings:V.settings};
+const AT=attendanceApp({esc,$,all,one,openSheet,closeSheet,toast,render,view,initials,short,addDays,stPill,payPill,waBtn,paged,isT,left,tdy,api,SK,state:()=>S,demo:MODE==='demo',gates:GATES,gate:c=>gate(c),noMachines:()=>noMachines(),helper,popTop:t=>popTop(t),refuse:(...a)=>refuse(...a),WA_ICON});
+const CL=clubApp({esc,$,all,info,one,One,openSheet,closeSheet,toast,render,refresh,view,initials,short,nice,first,money,cur,tdy,addDays,isT,api,call,run,tryRun,saveSure,take:d=>take(d),localPhone,sendLink,howFor,inIndia,noMachines:()=>noMachines(),helper,G,setLine,fieldLine,group,people,gates:GATES,gate:c=>gate(c),popTop:t=>popTop(t),refuse:(...a)=>refuse(...a),fmtPhone,phoneOf,
+  state:()=>S,me:()=>ME,demo:MODE==='demo',member:id=>member(id),openForm:f=>{editId='';form=f;addCard()},stPill,payPill,setting});
+Object.assign(V,AT.V,{online:CL.online,classes:CL.classes});
+const TV={...T.V,...AT.V,members:V.members,settings:V.settings,online:CL.online};
 
 const popTop=t=>'<div class="mini-top"><h2>'+esc(t)+'</h2>'+CROSS+'</div>';
 function refuse(m,focus){const e=$('#eerr');e.textContent=m;e.hidden=false;const b=$('#e-go');b.classList.remove('nope');void b.offsetWidth;b.classList.add('nope');if(focus)focus.focus()}
 /* Step 1: type the new value. */
 function editField(k,typed){
-  const f=FIELD[k],from=setting(k),v=typed??(k==='ownerPhone'?fmtPhone(from):from);
+  const f=FIELD[k],from=setting(k),v=typed??(k==='ownerPhone'?fmtPhone(from):from),label=' aria-label="'+esc(f.label)+'"';
+  const list=k==='reportHour'?Array.from({length:24},(_,h)=>[h,hourText(h)]):f.options&&f.options(),[open,shut]=f.hours?String(v).split(' to '):[];
   openSheet(`<form class="mini" id="efield" novalidate>${popTop(f.label)}
-    <label class="group" for="e-v">${k==='reportHour'?'<select class="one" id="e-v" aria-label="'+f.label+'">'+Array.from({length:24},(_,h)=>'<option value="'+h+'"'+(h===Number(v)?' selected':'')+'>'+hourText(h)+'</option>').join('')+'</select>'
-      :'<input class="one" id="e-v" type="'+f.type+'" '+f.attr+' autocomplete="off" aria-label="'+f.label+'" value="'+esc(v)+'">'}</label>
+    ${f.days?'<div class="group"><div class="pick" role="group" aria-label="Days">'+WEEK.map(w=>'<button type="button" data-wd="'+w+'" aria-pressed="'+String(v).includes(w)+'" aria-label="'+w+'">'+w[0]+'</button>').join('')+'</div></div>'
+    :f.hours?'<div class="group half"><label class="cell up" for="e-v"><span>From</span><input id="e-v" type="time" value="'+esc(open)+'"></label><label class="cell up" for="e-w"><span>To</span><input id="e-w" type="time" value="'+esc(shut)+'"></label></div>'
+    :'<label class="group" for="e-v">'+(list?'<select class="one" id="e-v"'+label+'>'+list.map(([x,t])=>'<option value="'+esc(x)+'"'+(String(x)===String(v)?' selected':'')+'>'+esc(t)+'</option>').join('')+'</select>'
+      :f.area?'<textarea class="long" id="e-v" rows="8" maxlength="6000"'+label+'>'+esc(v)+'</textarea>':'<input class="one" id="e-v" type="'+f.type+'" '+f.attr+' autocomplete="off"'+label+' value="'+esc(v)+'">')+'</label>'}
+    ${f.note?'<p class="sub chg-note">'+esc(f.note)+'</p>':''}
     <p class="err" id="eerr" role="alert" hidden></p>
     <button class="btn hot block" id="e-go" type="submit">Next</button></form>`,'pop');
   const box=$('#e-v');
+  document.querySelectorAll('#efield [data-wd]').forEach(b=>b.onclick=()=>b.setAttribute('aria-pressed',b.getAttribute('aria-pressed')!=='true'));
+  const read=()=>f.days?[...document.querySelectorAll('#efield [aria-pressed=true]')].map(b=>b.dataset.wd).join(', '):f.hours?box.value+' to '+$('#e-w').value:box.value.trim();
   $('#efield').onsubmit=e=>{e.preventDefault();
-    let to=box.value.trim();
-    if(!to)return refuse('Please fill this in.',box);
+    let to=read();
+    if(!to&&!f.empty)return refuse(f.days?'Please pick at least one day.':'Please fill this in.',box);
+    if(f.hours&&!(box.value&&$('#e-w').value&&box.value<$('#e-w').value))return refuse('The end must be later than the start.',$('#e-w'));
     if(k==='ownerPhone'){to=phoneOf(to);if(to.length<10||to.length>15)return refuse('Please enter a valid WhatsApp number.',box)}
     if(k==='remindDays'&&!(/^\d+$/.test(to)&&+to>=1&&+to<=30))return refuse('Please enter a number from 1 to 30.',box);
     if(k==='lowSessions'&&!(/^\d+$/.test(to)&&+to>=1&&+to<=20))return refuse('Please enter a number from 1 to 20.',box);
     if(k==='cancelHours'&&!(/^\d+$/.test(to)&&+to<=72))return refuse('Please enter hours from 0 to 72. Use 0 for no rule.',box);
+    if(k==='bookMins'&&!(/^\d+$/.test(to)&&+to>=15&&+to<=240))return refuse('Please enter minutes from 15 to 240.',box);
+    if(k==='payLink'&&to&&!/^https:\/\/\S+\.\S+$/.test(to))return refuse('Please paste the whole address. It starts with https://',box);
     if(NUMBERS.includes(k))to=Number(to);
     if(String(to)===String(from))return refuse('That is the same as now.',box);
     // An owner without a name in the sheet is shown the one from Google, but the sheet still says otherwise.
-    review([[f.label,showField(k,from),showField(k,to)]],f.effect(to),'saveSettings',[{[k]:{from:S.settings[k]??'',to}}],()=>editField(k,box.value));
+    const typedNow=read();
+    review([[f.label,showField(k,from),showField(k,to)]],f.effect(to),'saveSettings',[{[k]:{from:S.settings[k]??'',to}}],()=>editField(k,typedNow));
   };
 }
 function editPlan(i,typed){
@@ -816,7 +893,7 @@ function editPlan(i,typed){
   openSheet(`<form class="mini" id="eplan" novalidate>${popTop(old?'Edit plan':'New plan')}
     <div class="group"><label class="cell" for="p-name"><span>Name</span><input id="p-name" maxlength="40" autocomplete="off" autocapitalize="words" placeholder="e.g. Student" value="${esc(v.name)}"></label></div>
     <div class="group half"><label class="cell up" for="p-months"><span>Months</span><input id="p-months" type="number" inputmode="numeric" min="1" max="60" value="${esc(v.months)}"></label>
-      <label class="cell up" for="p-price"><span>Price (${esc(cur())})</span><input id="p-price" type="number" inputmode="numeric" min="0" value="${esc(v.price)}"></label></div>
+      <label class="cell up" for="p-price"><span>Price (${esc(cur())})</span><input id="p-price" type="number" inputmode="${digits()}" step="any" min="0" value="${esc(v.price)}"></label></div>
     ${isT()?'<label class="group" for="p-sessions"><div class="cell"><span>Sessions</span><input id="p-sessions" type="number" inputmode="numeric" min="0" max="500" placeholder="12" value="'+esc(v.sessions||(old?0:''))+'"></div></label><p class="sub chg-note">Type 0 if you do not count sessions on this plan.</p>':''}
     <p class="err" id="eerr" role="alert" hidden></p>
     <button class="btn hot block" id="e-go" type="submit">Next</button>
@@ -882,12 +959,12 @@ const GATE={
       <p class="err" id="gerr" role="alert" hidden></p>
       <button class="btn hot block" id="s-go" type="submit" style="min-height:54px;font-size:17px">Create my sheet</button>
     </form>${ME.picker?'<p class="or">Already have a GymOS sheet?</p><button class="btn block" data-go="pick">Use my existing sheet</button>':''}`,
-  reconnect:()=>`<h1>Allow Google Sheets</h1><p>The app needs your permission to save members in your Google Sheet. On the next screen, keep the Google Drive box ticked and tap Continue.</p>
+  reconnect:()=>helper()?`<h1>Google Sheets is not connected</h1><p>Ask the owner to open GymOS and connect it again. Then come back here.</p><button class="btn hot" data-go="retry">Try again</button>`:`<h1>Allow Google Sheets</h1><p>The app needs your permission to save members in your Google Sheet. On the next screen, keep the Google Drive box ticked and tap Continue.</p>
     <a class="btn hot block" href="/auth/google?reconnect" style="min-height:54px;font-size:17px">Connect Google Sheets</a>`,
   sheet_missing:()=>`<h1>We can't find your sheet</h1><p>Your Google Sheet or its Clients tab was deleted. If the sheet is in your Google Drive bin, restore it and try again.</p>
     <p class="err" id="gerr" role="alert" hidden></p>
     <div class="actions"><button class="btn hot" data-go="retry">Try again</button><a class="btn" href="https://drive.google.com/drive/trash" target="_blank" rel="noopener">Open Drive bin</a><button class="btn" data-go="replace">Start a new sheet</button></div>`,
-  plan_needed:()=>ME.access.status==='blocked'?`<h1>Your account is paused</h1><p>Contact us to open it again. Everything you saved is still in your Google Sheet.</p>
+  plan_needed:()=>helper()?`<h1>GymOS is paused</h1><p>Ask the owner of ${esc(ME.gym||'your gym')} to open GymOS and check their plan.</p><div class="actions"><button class="btn hot" data-go="retry">Try again</button><button class="btn" data-go="logout">Sign out</button></div>`:ME.access.status==='blocked'?`<h1>Your account is paused</h1><p>Contact us to open it again. Everything you saved is still in your Google Sheet.</p>
     <div class="actions"><a class="btn hot" href="/contact" target="_blank" rel="noopener">Contact us</a>${ME.sheetUrl?'<a class="btn" href="'+esc(ME.sheetUrl)+'" target="_blank" rel="noopener">Open my Google Sheet</a>':''}<button class="btn" data-go="logout">Sign out</button></div>`:`<h1>${({plan_ended:'Your plan has ended',free_ended:'Your free access has ended'})[ME.access.status]||'Your free trial has ended'}</h1><p>You need a plan to keep adding people and sending reminders.</p>
     ${planList()}${payFoot()}
     <div class="actions">${ME.sheetUrl?'<a class="btn" href="'+esc(ME.sheetUrl)+'" target="_blank" rel="noopener">Open my Google Sheet</a>':''}<button class="btn" data-go="logout">Sign out</button></div>`,
@@ -971,7 +1048,7 @@ function start(){
     if(loading&&me.kind){SK.kind(me.kind);skeleton()} // the account knows gym or trainer before the sheet has answered
     if(!me.access.ok)return gate('plan_needed');
     if(!me.googleOk)return gate('reconnect');
-    if(!me.sheetUrl)return gate('setup');
+    if(!me.sheetUrl&&!me.hasSheet)return gate('setup');
     return members.then(d=>{const first=!ready||gated;show();take(d);if(first){render();shortcut()}trialNotice();AT.load()});
   }).catch(e=>{
     if(GATES.includes(e.code))gate(e.code);
@@ -981,7 +1058,7 @@ function start(){
 if(MODE==='api'&&'serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}));
 /* An app on the home screen can stay open for days. When it comes back to the front, take a new version if there is one and nothing is being typed or saved. */
 if(MODE==='api'){
-  const stamp=()=>Promise.all(['/app.js','/skeleton.js','/attendance.js','/trainer.js','/trainer-rules.js','/countries.js'].map(f=>fetch(f,{method:'HEAD',cache:'no-store'}).then(r=>r.ok?r.headers.get('etag'):null))).then(t=>t.every(Boolean)?t.join():null).catch(()=>null);
+  const stamp=()=>Promise.all(['/app.js','/skeleton.js','/attendance.js','/trainer.js','/trainer-rules.js','/member-rules.js','/demo.js','/club.js','/countries.js'].map(f=>fetch(f,{method:'HEAD',cache:'no-store'}).then(r=>r.ok?r.headers.get('etag'):null))).then(t=>t.every(Boolean)?t.join():null).catch(()=>null);
   const mine=stamp();
   document.addEventListener('visibilitychange',async()=>{
     if(document.hidden)return;
@@ -989,4 +1066,9 @@ if(MODE==='api'){
     if(a&&b&&a!==b&&!waiting&&!paying&&!document.hidden&&!$('#scrim').classList.contains('on'))location.reload();
   });
 }
-start();
+/* Back from the payment page abroad. Our server asks Dodo; what the address says does not count. */
+const back=new URLSearchParams(location.search);
+if(MODE==='api'&&back.has('paid')){
+  const id=back.get('payment_id')||'',failed=back.get('status')==='failed';history.replaceState(null,'','/app'+location.hash);
+  start().then(()=>{if(failed)toast('The payment did not go through. Please try again.');else if(/^pay_\w+$/.test(id)){keepOrder(id);afterPay(id,true)}});
+}else start();

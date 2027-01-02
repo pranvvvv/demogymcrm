@@ -47,5 +47,8 @@ export function localPhone(p, cc) {
 /** "+91 98765 43210". */
 export function showPhone(p, cc) {
   const d = String(p || ''), n = cc && d.startsWith(cc) && fits(d.length - cc.length, cc) ? cc.length : d.length - 10;
+  // +44 7700 900123 and +1 202 555 0123, as they are written there.
+  if (cc === '44' && d.startsWith('44') && d.length === 12) return '+44 ' + d.slice(2, 6) + ' ' + d.slice(6);
+  if (cc === '1' && d.startsWith('1') && d.length === 11) return '+1 ' + d.slice(1, 4) + ' ' + d.slice(4, 7) + ' ' + d.slice(7);
   return n > 0 ? '+' + d.slice(0, n) + ' ' + d.slice(n, -5) + ' ' + d.slice(-5) : d;
 }

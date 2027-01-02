@@ -173,6 +173,7 @@ export class Gym extends DurableObject {
     const made = await createSheet(await this.token(account), (type === 'trainer' ? newTrainerDoc : newSheetDoc)({ gym, owner: account.name, whatsapp: phone, email: account.email, place, zone }));
     await this.saveGoogle(account, { spreadsheet_id: made.spreadsheetId, report_hour: 7, zone, last_report_date: today(Date.now(), zone) });
     await updateProfile(this.env, account.id, { gym_name: gym, whatsapp: phone, kind: type, country: place.id });
+    this.known = null; // the country decides on plans and machines, so read it afresh
     return null;
   }
 
@@ -183,6 +184,7 @@ export class Gym extends DurableObject {
     const { settings } = await openAnySheet(token, id, account.email);
     await this.saveGoogle(account, { spreadsheet_id: id, report_hour: settings.reportHour, zone: settings.zone, last_report_date: today(Date.now(), settings.zone) });
     await updateProfile(this.env, account.id, { gym_name: settings.gym, whatsapp: settings.ownerPhone, kind: settings.type, country: settings.country });
+    this.known = null; // the country decides on plans and machines, so read it afresh
     return null;
   }
 
@@ -291,6 +293,8 @@ export class Gym extends DurableObject {
     let list = await this.machines();
     serial = cleanSerial(serial);
     if (job === 'add') {
+      // Fingerprints have strict laws of their own there, see SAAS-SETUP.md.
+      if (['GB', 'US'].includes(account.country)) throw new AppError('Fingerprint machines are not available in your country. Use the QR code check-in.');
       if (!serial) throw new AppError('Please check the serial number. It has only letters and numbers, without spaces.');
       if (!list.some((m) => m.serial === serial)) {
         if (list.length >= MAX_MACHINES) throw new AppError(`You can connect up to ${MAX_MACHINES} machines.`);

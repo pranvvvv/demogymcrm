@@ -180,7 +180,7 @@ export const RULES = {
   sendBy: (v) => need(SEND_BY.includes(v) && v, 'Please pick how to send.'),
   payLink: (v) => { const u = str(v).trim(); if (u && (u.length > 500 || !isLink(u))) throw new AppError('Please paste a full web address that starts with https://'); return u; },
   unit: (v) => need(['kg', 'lb'].includes(v) && v, 'Please pick kg or lb.'),
-  waiver: (v) => str(v).trim().slice(0, 10_000),
+  waiver: (v) => str(v).trim().slice(0, 6000),
   bookDays: (v) => need(cleanDays(v).join(', '), 'Please pick at least one day.'),
   bookHours: (v) => need(readHours(v), 'Please type the hours as 07:00 to 20:00.'),
   bookMins: (v) => need(whole(v, 15, 240), 'Minutes must be from 15 to 240.'),

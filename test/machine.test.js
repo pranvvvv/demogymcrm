@@ -153,3 +153,11 @@ test('a trainer can connect one too, and deleting the account lets the machine g
   assert.equal(gone.ok, true, gone.error);
   assert.equal((await call(`getrequest?SN=${SN}`)).status, 403);
 });
+
+test('no fingerprint machines in the UK and the USA', async () => {
+  await start();
+  const cookie = await gym(undefined, { country: 'GB', whatsapp: '07700 900123', zone: 'Europe/London' });
+  const out = await connect(cookie, SN);
+  assert.equal(out.ok, false);
+  assert.deepEqual((await att(cookie, 'list')).data.machines, []);
+});

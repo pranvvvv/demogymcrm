@@ -442,6 +442,8 @@ test('phone numbers follow the country, and Indian ones work as before', () => {
   }
   assert.equal(showPhone('919876543210', '91'), '+91 98765 43210');
   assert.equal(showPhone('6581234567', '65'), '+65 812 34567');
+  assert.equal(showPhone('447700900123', '44'), '+44 7700 900123');
+  assert.equal(showPhone('12025550123', '1'), '+1 202 555 0123');
 });
 
 test('an owner outside India gets a sheet with their own code, currency and prices', async () => {
