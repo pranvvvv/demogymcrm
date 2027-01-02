@@ -315,7 +315,7 @@ test('details changed in the app reach the sheet, the account and the morning re
   assert.deepEqual([name, owner, ownerPhone, remindDays, reportHour], ['Steel House', 'Asha R', '447700900123', 5, 0]);
   assert.deepEqual((await act(cookie, 'getData')).data, out.data);
   assert.equal(s.tabs.Settings.rows.find((r) => r[0] === 'Gym name')[1], 'Steel House');
-  assert.equal(s.tabs.Settings.rows.length, 9);
+  assert.equal(s.tabs.Settings.rows.length, 10);
   assert.equal(s.title, 'Steel House · GymOS');
   assert.deepEqual([profile.gym_name, profile.name, profile.whatsapp, f.google_connections.get('user-g1').report_hour], ['Steel House', 'Asha R', '447700900123', 0]);
   assert.equal((await (await get('/api/me', cookie)).json()).data.gym, 'Steel House');

@@ -546,7 +546,9 @@ const LAST='gymos-last-v1';
 function remember(){if(MODE==='api'&&ME)try{localStorage.setItem(LAST,JSON.stringify({ME,data:saved}))}catch(e){}}
 function forget(){try{localStorage.removeItem(LAST)}catch(e){}}
 function recall(){try{return JSON.parse(localStorage.getItem(LAST)||'null')}catch(e){return null}}
-const indiaToday=()=>new Date(Date.now()+5.5*36e5).toISOString().slice(0,10);
+const myZone=()=>Intl.DateTimeFormat().resolvedOptions().timeZone||'';
+/* The day it is at the gym, wherever this phone is. */
+const gymToday=s=>{try{return new Intl.DateTimeFormat('sv-SE',{timeZone:(s&&s.zone)||'Asia/Kolkata'}).format(new Date())}catch(e){return ymd(new Date())}};
 function bindForm(){
   const f=$('#f');updSum();if(isT())T.form.bind(f,form,editId);
   /* Closing the card by accident must not lose what was typed. */
@@ -974,7 +976,7 @@ function createMySheet(replace){
   if(!gym){gateError(type==='trainer'?'Please enter your name.':'Please enter your gym name.');$('#s-gym').focus();return}
   if(fullPhone(whatsapp,country(place).cc).length<10){gateError(place==='IN'?'Please enter a 10-digit WhatsApp number.':'Please enter a valid WhatsApp number.');$('#s-wa')?.focus();return}
   const label=b.textContent;b.disabled=true;b.textContent='Making your sheet…';
-  api('/api/setup',{gym,whatsapp,type,country:place,replace}).then(start).catch(e=>{
+  api('/api/setup',{gym,whatsapp,type,country:place,zone:myZone(),replace}).then(start).catch(e=>{
     if(GATES.includes(e.code)){gate(e.code);return}
     gateError(e.message);b.disabled=false;b.textContent=label});
 }
@@ -1008,7 +1010,7 @@ function show(){
 function start(){
   if(MODE==='demo')return call('getData').then(d=>{const soft=show();S=saved=d;render();if(!soft)enter(0);shortcut();AT.load()});
   const last=recall();
-  if(last&&last.ME&&last.data&&!ready){ME=last.ME;S=saved={...last.data,today:indiaToday()};const soft=show();render();if(!soft)enter(0);shortcut()}
+  if(last&&last.ME&&last.data&&!ready){ME=last.ME;S=saved={...last.data,today:gymToday(last.data.settings)};const soft=show();render();if(!soft)enter(0);shortcut()}
   else if(!ready||gated)skeleton();
   // Both at once; the account answer decides whether the members may be shown.
   const members=api('/api',{action:'getData',args:[]});members.catch(()=>{});

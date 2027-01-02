@@ -2,12 +2,14 @@
  * The admin dashboard at /admin: who uses GymOS, what they pay, and changes to their accounts.
  * Only the admin's own Google account gets in. Gym members are never shown here, because GymOS does not have them.
  */
+import { country } from '../public/countries.js';
 import { AppError } from './google.js';
 import { RULES, today } from './gym.js';
+import { dodoMode } from './dodo.js';
 import { switchOffer } from './offer.js';
 import { payMode } from './pay.js';
 import { canEmail, nice } from './report.js';
-import { PLANS, accessOf, plansFor } from './plans.js';
+import { MONEY, PLANS, PLANS_ABROAD, accessOf, marketOf, plansFor, priceText } from './plans.js';
 import { addPayment, adminData, adminLog, deleteUser, endPayments, getAccount, readOffer, undoPayment, updateProfile, updateSub } from './supabase.js';
 
 /** The address comes from Google at sign-in and cannot be typed or changed in the app. */
@@ -17,8 +19,8 @@ export async function dashboard(env) {
   const [d, offer] = await Promise.all([adminData(env, today()), readOffer(env)]);
   return {
     ...d, offer, users: d.users.map((u) => ({ ...u, access: accessOf(u), admin: isAdmin(env, u) })),
-    today: today(), prices: PLANS,
-    setup: { email: canEmail(env), picker: !!(env.GOOGLE_API_KEY && env.GOOGLE_APP_ID), whatsapp: !!(env.WHATSAPP_TOKEN && env.WHATSAPP_PHONE_ID), payments: payMode(env) },
+    today: today(), prices: PLANS, abroad: PLANS_ABROAD,
+    setup: { email: canEmail(env), picker: !!(env.GOOGLE_API_KEY && env.GOOGLE_APP_ID), whatsapp: !!(env.WHATSAPP_TOKEN && env.WHATSAPP_PHONE_ID), payments: payMode(env), abroad: dodoMode(env) },
   };
 }
 
@@ -45,13 +47,13 @@ const DO = {
     return 'Was until ' + day(user.sub.free_until);
   },
   async pay(env, user, { plan, amount, via, ref, note }) {
-    const p = plansFor(user.kind).find((x) => x.id === plan);
+    const p = plansFor(user.kind, user.country).find((x) => x.id === plan);
     if (!p) throw new AppError('Please pick a plan.');
-    amount = whole(amount, 1, 1_000_000, 'Please enter the amount in whole rupees.');
+    amount = whole(amount, 1, 1_000_000, 'Please enter the amount as a whole number.');
     if (!VIA.includes(via)) throw new AppError('Please pick how it was paid.');
     if (!/^[\w-]{16,64}$/.test(String(ref))) throw new AppError('Please try again.');
-    const until = await addPayment(env, { user: user.id, plan: p.id, months: p.months, paise: amount * 100, via, ref: 'hand-' + ref, note: String(note || '').trim().slice(0, 200) });
-    return `₹${amount.toLocaleString('en-IN')} by ${via}, ${p.name}, paid until ${day(until)}`;
+    const until = await addPayment(env, { user: user.id, plan: p.id, months: p.months, paise: amount * 100, currency: MONEY[marketOf(user.country)].currency, via, ref: 'hand-' + ref, note: String(note || '').trim().slice(0, 200) });
+    return `${priceText(amount, marketOf(user.country))} by ${via}, ${p.name}, paid until ${day(until)}`;
   },
   async undoPay(env, user, { payment }) {
     if (!await undoPayment(env, user.id, whole(payment, 1, Number.MAX_SAFE_INTEGER, 'Payment not found.'))) throw new AppError('Only the newest payment can be undone. Refresh and try again.');
@@ -60,7 +62,7 @@ const DO = {
   /** The sheet decides what an owner is called, so a new name waits until they open the app and is then saved in both places. */
   async edit(env, user, { gym, owner, ownerPhone }) {
     const now = { gym: user.gym, owner: user.name, ownerPhone: user.whatsapp, ...user.pending };
-    const next = { gym: RULES.gym(gym), owner: RULES.owner(owner), ownerPhone: digits(ownerPhone) === now.ownerPhone ? now.ownerPhone : RULES.ownerPhone(ownerPhone, { cc: '91' }) };
+    const next = { gym: RULES.gym(gym), owner: RULES.owner(owner), ownerPhone: digits(ownerPhone) === now.ownerPhone ? now.ownerPhone : RULES.ownerPhone(ownerPhone, { cc: country(user.country).cc }) };
     const changed = Object.keys(next).filter((k) => next[k] !== now[k]);
     if (!changed.length) throw new AppError('Nothing has changed yet.');
     if (user.google.spreadsheet_id) await updateProfile(env, user.id, { pending_edit: { ...user.pending, ...Object.fromEntries(changed.map((k) => [k, next[k]])) } });

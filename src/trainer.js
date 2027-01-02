@@ -7,10 +7,10 @@
  * The sheet says whether it belongs to a gym or a trainer: "Business type" in its Settings tab.
  */
 import { cleanDays, counts, plusDays, schedule, standing, STATUSES, wantsReminder } from '../public/trainer-rules.js';
-import { country } from '../public/countries.js';
+import { country, zoneFor } from '../public/countries.js';
 import { AppError, batchUpdate, deleteRow, sheetInfo } from './google.js';
-import { BOLD, CLIENT_FORMATS, DATE, GymSheet, HEAD, HEADERS, RULES, TEXT, clientsTab, cells, cleanPlans, fromCell, localPrices, nowSerial, parts,
-  readClient, rowOf, str, tabDoc, toSerial, today, whole } from './gym.js';
+import { BOLD, CLIENT_FORMATS, CLUB_TABS, DATE, GymSheet, HEAD, HEADERS, RULES, TEXT, clientsTab, cells, cleanPlans, fromCell, localPrices, nowSerial, parts,
+  readClient, rowOf, str, tabDoc, toSerial, whole } from './gym.js';
 
 export const TRAINER_HEADERS = [...HEADERS, 'Sessions', 'Used Before', 'Pack No', 'Days', 'Time', 'Days From'];
 const LOG = 'SessionLog', LOG_HEAD = ['ID', 'Client ID', 'Client', 'Date', 'Time', 'Status', 'Pack No', 'Regular Day', 'Note', 'Marked At'];
@@ -20,12 +20,12 @@ const PLAN_HEAD = ['Plan name', 'Months', 'Price', 'Sessions'];
 const DEFAULT_PLANS = [['12 sessions', 1, 8400, 12], ['16 sessions', 1, 10400, 16], ['36 sessions', 3, 23400, 36], ['Monthly', 1, 8000, 0]];
 const KEEP_DAYS = 60, KEEP_PROGRESS = 60;
 
-export function newTrainerDoc({ gym, owner, whatsapp, email, place = country() }) {
+export function newTrainerDoc({ gym, owner, whatsapp, email, place = country(), zone = zoneFor(place.id) }) {
   const settings = [['Business name', gym], ['Business type', 'Trainer'], ['Owner name', owner || gym], ['Owner WhatsApp (with country code)', whatsapp],
     ['Owner email (daily report)', email], ['Country code', place.cc], ['Currency symbol', place.cur], ['Remind days before expiry', '3'],
-    ['Remind when sessions left', '2'], ['Cancel notice (hours)', '12'], ['Daily report hour (0-23)', '6']];
+    ['Remind when sessions left', '2'], ['Cancel notice (hours)', '12'], ['Daily report hour (0-23)', '6'], ['Time zone', zone]];
   return {
-    properties: { title: gym + ' · GymOS', timeZone: 'Asia/Kolkata', locale: 'en_GB' },
+    properties: { title: gym + ' · GymOS', timeZone: zone, locale: place.id === 'US' ? 'en_US' : 'en_GB' },
     sheets: [
       clientsTab(TRAINER_HEADERS, { ...CLIENT_FORMATS, 16: TEXT, 17: TEXT, 18: DATE }),
       tabDoc(2, 'Settings', 2, [rowOf(['Setting', 'Value'], BOLD), ...settings.map((r) => rowOf(r))], [280, 260]),
@@ -57,16 +57,16 @@ const clock = (h, m) => String(h).padStart(2, '0') + ':' + String(m).padStart(2,
 const session = (r) => ({ id: str(r[0]), client: str(r[1]), date: fromCell(r[3]), time: readTime(r[4]), status: STATUSES.includes(str(r[5]).trim()) ? str(r[5]).trim() : 'Planned',
   pack: Number(r[6]) || 1, usual: fromCell(r[7]), note: str(r[8]) });
 const measure = (r) => ({ id: str(r[0]), client: str(r[1]), date: fromCell(r[3]), weight: Number(r[4]) || 0, waist: Number(r[5]) || 0, note: str(r[6]) });
-const newId = (letter, wanted, used) => {
+const newId = (letter, day, wanted, used) => {
   let id = new RegExp('^' + letter + '\\d{6}-\\d{6}$').test(wanted) ? wanted : '';
-  while (!id || used.has(id)) id = letter + today().slice(2).replace(/-/g, '') + '-' + Math.floor(100000 + Math.random() * 900000);
+  while (!id || used.has(id)) id = letter + day.slice(2).replace(/-/g, '') + '-' + Math.floor(100000 + Math.random() * 900000);
   return id;
 };
 const realDate = (v, message) => { if (!parts(v)) throw new AppError(message); return v; };
 
 export class TrainerSheet extends GymSheet {
   lastColumn = 'S';
-  otherTabs = { Settings: 'C', Plans: 'D', [LOG]: 'J', [BODY]: 'G' };
+  otherTabs = { Settings: 'C', Plans: 'D', ...CLUB_TABS, [LOG]: 'J', [BODY]: 'G' };
   rules = {
     ...RULES,
     gym: (v) => { const s = str(v).trim().slice(0, 80); if (!s) throw new AppError('Please enter your business name.'); return s; },
@@ -88,7 +88,7 @@ export class TrainerSheet extends GymSheet {
   }
   readClient(r) {
     return { ...readClient(r), sessions: Number(r[13]) || 0, usedBefore: Number(r[14]) || 0, pack: Number(r[15]) || 1,
-      days: cleanDays(r[16]), time: readTime(r[17]), daysFrom: fromCell(r[18]) || fromCell(r[6]) || today() };
+      days: cleanDays(r[16]), time: readTime(r[17]), daysFrom: fromCell(r[18]) || fromCell(r[6]) || this.today() };
   }
   /** Sessions, Used Before, Pack No, Days, Time, Days From. */
   extraFor(f, plan, start, now) {
@@ -96,14 +96,14 @@ export class TrainerSheet extends GymSheet {
     if (days.length && !time) throw new AppError('Please pick a training time.');
     const same = now && now.plan === f.plan;
     // New days count from today, so earlier days are not asked about. Going back to a client's own days changes nothing.
-    const from = now && now.days.join() === days.join() ? now.daysFrom : start > today() ? start : today();
+    const from = now && now.days.join() === days.join() ? now.daysFrom : start > this.today() ? start : this.today();
     const used = now ? now.usedBefore : whole(f.used ?? 0, 0, 500);
     if (used === null) throw new AppError('Sessions already used must be a whole number.');
     return [same ? now.sessions : plan.sessions, used, now ? now.pack : 1, days.join(', '), time, toSerial(from)];
   }
   /** A new pack starts at zero. `carry` brings along what was left, or takes off sessions given beyond the old pack. */
   extraOnRenew(c, plan, carry) {
-    const { left } = standing(c, this.log, today(), this.settings);
+    const { left } = standing(c, this.log, this.today(), this.settings);
     const sessions = plan.sessions && carry === true && left ? Math.max(1, plan.sessions + left) : plan.sessions;
     return [sessions, 0, c.pack + 1, c.days.join(', '), c.time, toSerial(c.daysFrom)];
   }
@@ -120,7 +120,7 @@ export class TrainerSheet extends GymSheet {
       .filter((x) => (per[x.client] = (per[x.client] || 0) + 1) <= KEEP_PROGRESS).reverse();
     return d;
   }
-  due() { const t = today(); return this.clients().filter((c) => wantsReminder(c, standing(c, this.log, t, this.settings), t)); }
+  due() { const t = this.today(); return this.clients().filter((c) => wantsReminder(c, standing(c, this.log, t, this.settings), t)); }
   alertToday() { const d = this.data(); return this.due().length > 0 || schedule(d, d.today, d.today).some((s) => s.status === 'Planned'); }
 
   /** Adds a row under the last one, or writes over row `i`. The dates show as dates whatever the tab looks like. */
@@ -151,12 +151,12 @@ export class TrainerSheet extends GymSheet {
     if (i < 0 && usual) i = this.log.findIndex((s) => s.client === c.id && s.usual === usual);
     if (i >= 0 && this.log[i].client !== c.id) throw new AppError('Session not found. Refresh and try again.');
     const old = this.log[i];
-    if (counts(f) && date > today()) throw new AppError('That session is still to come. Mark it once the day is here.');
+    if (counts(f) && date > this.today()) throw new AppError('That session is still to come. Mark it once the day is here.');
     const pack = old && counts(old) ? old.pack : c.pack; // correcting an old session leaves it in the pack it was taken from
-    const id = old ? old.id : newId('S', f.id, new Set(this.log.map((s) => s.id)));
+    const id = old ? old.id : newId('S', this.today(), f.id, new Set(this.log.map((s) => s.id)));
     const keep = old ? old.usual : usual;
     return this.put(LOG, LOG_HEAD, this.logRows, i, [id, c.id, c.name, toSerial(date), time, f.status, pack, keep ? toSerial(keep) : '',
-      str(f.note ?? (old ? old.note : '')).slice(0, 500), nowSerial()], [3, 7, 9], [4]);
+      str(f.note ?? (old ? old.note : '')).slice(0, 500), nowSerial(this.settings.zone)], [3, 7, 9], [4]);
   }
 
   /** One entry a day for each client. Saving the same day again replaces it. */
@@ -164,13 +164,13 @@ export class TrainerSheet extends GymSheet {
     f = f || {};
     const c = this.readClient(this.rows[this.row(f.client) - 2]);
     const date = realDate(f.date, 'Please pick a day.');
-    if (date > today()) throw new AppError('That day is still to come.');
-    const number = (v, min, max, message) => { const s = str(v).trim(); if (!s) return ''; const n = Number(s); if (!(n >= min && n <= max)) throw new AppError(message); return Math.round(n * 10) / 10; };
+    if (date > this.today()) throw new AppError('That day is still to come.');
+    const number = (v, min, max, message) => { const s = str(v).trim(); if (!s) return ''; const n = Number(s); if (!(n >= min && n <= max)) throw new AppError(message); return Math.round(n * 100) / 100; }; // two places, so pounds come back as they were typed
     const weight = number(f.weight, 20, 400, 'Weight must be from 20 to 400 kg.'), waist = number(f.waist, 15, 100, 'Waist must be from 15 to 100 inches.');
     const note = str(f.note).trim().slice(0, 500);
     if (weight === '' && waist === '' && !note) throw new AppError('Please enter a weight, a waist or a note.');
     const i = this.body.findIndex((x) => x.client === c.id && x.date === date);
-    const id = i >= 0 ? this.body[i].id : newId('P', f.id, new Set(this.body.map((x) => x.id)));
+    const id = i >= 0 ? this.body[i].id : newId('P', this.today(), f.id, new Set(this.body.map((x) => x.id)));
     return this.put(BODY, BODY_HEAD, this.bodyRows, i, [id, c.id, c.name, toSerial(date), weight, waist, note], [3], []);
   }
   async deleteProgress(id) {

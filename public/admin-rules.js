@@ -17,18 +17,21 @@ export function lastMonths(n,now){
 }
 export function lastDays(n,now){return Array.from({length:n},(_,i)=>dayOf(now-(n-1-i)*DAY))}
 
+/* Rupees only. Pounds and dollars are never added to them; they get a line of their own. */
+const inr=p=>!p.currency||p.currency==='INR';
 export function stats(d,now=Date.now()){
-  const paid=d.payments.filter(p=>p.status==='paid'),users=d.users,month=dayOf(now).slice(0,7);
+  const every=d.payments.filter(p=>p.status==='paid'),paid=every.filter(inr),users=d.users,month=dayOf(now).slice(0,7);
   const sum=list=>list.reduce((s,p)=>s+p.paise/100,0);
   const count=Object.fromEntries(GROUPS.map(([k])=>[k,users.filter(u=>groupOf(u)===k).length]));
-  const payers=new Set(paid.map(p=>p.user).filter(Boolean));
+  const payers=new Set(every.map(p=>p.user).filter(Boolean));
   const tried=users.filter(u=>payers.has(u.id)||Date.parse(u.trial_ends_at)<=now); // the trial is over, one way or the other
   const joined=new Map(),used=new Map(d.usage.map(x=>[x.day,x]));
   for(const u of users){const k=dayOf(u.joined);joined.set(k,(joined.get(k)||0)+1)}
   const days=lastDays(30,now),mrr=mrrAt(paid,now);
   return{
     count,mrr,arr:mrr*12,
-    average:count.paid?mrr/count.paid:0,
+    abroad:[...new Set(every.filter(p=>!inr(p)).map(p=>p.currency))].sort().map(currency=>{const list=every.filter(p=>p.currency===currency);return{currency,mrr:mrrAt(list,now),collected:sum(list)}}),
+    average:count.paid?mrr/Math.max(1,new Set(paid.filter(p=>Date.parse(p.from)<=now&&Date.parse(p.to)>now).map(p=>p.user)).size):0,
     collected:sum(paid),collectedMonth:sum(paid.filter(p=>dayOf(p.at).startsWith(month))),
     months:lastMonths(12,now).map(m=>({key:m.key,mrr:mrrAt(paid,m.end),collected:sum(paid.filter(p=>dayOf(p.at).startsWith(m.key)))})),
     converted:tried.length?{paid:payers.size&&tried.filter(u=>payers.has(u.id)).length,of:tried.length}:null,

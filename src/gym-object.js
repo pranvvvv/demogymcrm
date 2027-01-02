@@ -9,8 +9,9 @@
 import { DurableObject } from 'cloudflare:workers';
 import { addVisits, attendance, linkNumber } from './attendance.js';
 import { AppError, createSheet, refreshAccess } from './google.js';
-import { country } from '../public/countries.js';
-import { checkExistingSheet, cleanPhone, newSheetDoc, today } from './gym.js';
+import { country, zoneFor } from '../public/countries.js';
+import { today } from './clock.js';
+import { checkExistingSheet, cleanPhone, newSheetDoc } from './gym.js';
 import { log, logError } from './log.js';
 import { cleanSerial, cleanZone, machineOf, wallClock } from './machine.js';
 import { accessOf } from './plans.js';
@@ -126,9 +127,9 @@ export class Gym extends DurableObject {
 
   /** The sheet decides. The account keeps a copy of the report hour, of the names and number it was set up with, and of whether it is a gym or a trainer. */
   async matchAccount(account, s) {
-    if (s.reportHour !== account.google.report_hour) await this.saveGoogle(account, { report_hour: s.reportHour });
+    if (s.reportHour !== account.google.report_hour || s.zone !== account.google.zone) await this.saveGoogle(account, { report_hour: s.reportHour, zone: s.zone });
     const want = { gym: ['gym_name', s.gym], name: ['name', s.owner === 'Owner' ? '' : s.owner], whatsapp: ['whatsapp', s.ownerPhone],
-      kind: ['kind', s.type] };
+      kind: ['kind', s.type], country: ['country', s.country] };
     const stale = Object.keys(want).filter((k) => want[k][1] && want[k][1] !== account[k]);
     if (!stale.length) return;
     // Already safe in the sheet. If this copy fails, the next visit tries again.
@@ -139,9 +140,10 @@ export class Gym extends DurableObject {
   }
 
   /** Makes the owner's sheet. `replace` is only for a sheet that was deleted. */
-  async setup(account, { gym, whatsapp, type, country: id, replace }) {
+  async setup(account, { gym, whatsapp, type, country: id, zone, replace }) {
     gym = String(gym || '').trim().slice(0, 80);
     const place = country(id), phone = cleanPhone(whatsapp, place.cc);
+    zone = zoneFor(place.id, zone);
     if (!gym) throw new AppError(type === 'trainer' ? 'Please enter your name.' : 'Please enter your gym name.');
     if (phone.length < 10 || phone.length > 15) throw new AppError(place.cc === '91' ? 'Please enter a 10-digit WhatsApp number.' : 'Please enter a valid WhatsApp number.');
     if (account.google.spreadsheet_id) {
@@ -149,9 +151,9 @@ export class Gym extends DurableObject {
       const gone = await this.sheet(account).then(() => false, (e) => { if (e.code === 'sheet_missing') return true; throw e; });
       if (!gone) return null;
     }
-    const made = await createSheet(await this.token(account), (type === 'trainer' ? newTrainerDoc : newSheetDoc)({ gym, owner: account.name, whatsapp: phone, email: account.email, place }));
-    await this.saveGoogle(account, { spreadsheet_id: made.spreadsheetId, report_hour: 7, last_report_date: today() });
-    await updateProfile(this.env, account.id, { gym_name: gym, whatsapp: phone, kind: type });
+    const made = await createSheet(await this.token(account), (type === 'trainer' ? newTrainerDoc : newSheetDoc)({ gym, owner: account.name, whatsapp: phone, email: account.email, place, zone }));
+    await this.saveGoogle(account, { spreadsheet_id: made.spreadsheetId, report_hour: 7, zone, last_report_date: today(Date.now(), zone) });
+    await updateProfile(this.env, account.id, { gym_name: gym, whatsapp: phone, kind: type, country: place.id });
     return null;
   }
 
@@ -160,8 +162,8 @@ export class Gym extends DurableObject {
     const token = await this.token(account);
     await checkExistingSheet(token, id);
     const { settings } = await openAnySheet(token, id, account.email);
-    await this.saveGoogle(account, { spreadsheet_id: id, report_hour: settings.reportHour, last_report_date: today() });
-    await updateProfile(this.env, account.id, { gym_name: settings.gym, whatsapp: settings.ownerPhone, kind: settings.type });
+    await this.saveGoogle(account, { spreadsheet_id: id, report_hour: settings.reportHour, zone: settings.zone, last_report_date: today(Date.now(), settings.zone) });
+    await updateProfile(this.env, account.id, { gym_name: settings.gym, whatsapp: settings.ownerPhone, kind: settings.type, country: settings.country });
     return null;
   }
 
@@ -281,16 +283,16 @@ export class Gym extends DurableObject {
   }
 
   /** Once a day at the owner's hour: the phone alert and the WhatsApp test reminders. Nothing is emailed. */
-  async morning(account, appUrl) {
+  async morning(account, appUrl, day) {
     const push = await this.ctx.storage.get('push');
     const alerts = push && push.phones.length, numbers = testNumbers(this.env);
     if (alerts || numbers.length) {
       const sheet = await this.sheet(account);
       const data = sheet.data(), due = sheet.due(), worthAlert = sheet.alertToday();
-      await this.saveGoogle(account, { last_report_date: today() });
+      await this.saveGoogle(account, { last_report_date: day });
       if (numbers.length && data.settings.type === 'gym') await this.autoRemind(sheet, due, numbers);
       if (alerts && worthAlert) await this.alertPhones(appUrl);
-    } else await this.saveGoogle(account, { last_report_date: today() });
+    } else await this.saveGoogle(account, { last_report_date: day });
     return null;
   }
 }

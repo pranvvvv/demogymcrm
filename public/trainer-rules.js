@@ -6,6 +6,7 @@
  *   usual   the regular day this session stands for. Empty for an extra session.
  * Regular sessions that nobody has touched yet are not saved anywhere: they are worked out from the client's days and time.
  */
+import { endOf, isFrozen, noRenewal, rollingDue } from './member-rules.js';
 export const WEEK = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 export const STATUSES = ['Planned', 'Done', 'Missed', 'Cancelled'];
 /** A regular session that was never marked is asked about for this many days. */
@@ -34,6 +35,12 @@ export function standing(c, sessions, today, { remindDays, lowSessions }) {
   const reached = (n) => { const s = p.taken[n - c.usedBefore - 1]; return s ? s.date : c.start; };
   const windowOpens = c.expiry ? plusDays(c.expiry, -remindDays) : c.start;
   let st = 'active', since = '';
+  // Plans that go on by themselves, freezes and people who are leaving are never asked to renew, see member-rules.js.
+  if (noRenewal(c, today)) {
+    const gone = endOf(c) < today, st = gone ? 'over' : isFrozen(c, today) ? 'frozen' : 'active';
+    const last = sessions.filter((s) => s.client === c.id && s.status === 'Done' && s.date <= today).map((s) => s.date).sort().pop() || '';
+    return { ...p, days: daysBetween(today, endOf(c)), st, since: gone ? plusDays(endOf(c), 1) : '', last };
+  }
   if (days < 0) { st = 'over'; since = c.expiry ? plusDays(c.expiry, 1) : c.start; } else if (p.total && p.left <= 0) { st = 'over'; since = reached(p.total); } else if (p.total && p.left <= lowSessions) {
     st = 'soon'; since = reached(p.total - lowSessions);
   }
@@ -42,7 +49,7 @@ export function standing(c, sessions, today, { remindDays, lowSessions }) {
   return { ...p, days, st, since, last };
 }
 /** Pack about to end or just ended, and not reminded since. Old endings are left alone. */
-export const wantsReminder = (c, k, today) => (k.st === 'soon' || (k.st === 'over' && daysBetween(k.since, today) <= GRACE_DAYS)) && !(c.reminded && c.reminded >= k.since);
+export const wantsReminder = (c, k, today) => rollingDue(c, today) ?? ((k.st === 'soon' || (k.st === 'over' && daysBetween(k.since, today) <= GRACE_DAYS)) && !(c.reminded && c.reminded >= k.since));
 
 /**
  * Every session from `from` to `to`, in order, each with its number in the pack (`n`).
@@ -54,9 +61,9 @@ export function schedule({ clients, sessions, today }, from, to) {
     const mine = sessions.filter((s) => s.client === c.id), settled = new Set(mine.map((s) => s.usual).filter(Boolean));
     const all = mine.filter((s) => s.date >= begin && s.date <= to).map((s) => ({ ...s }));
     const days = cleanDays(c.days);
-    const first = c.daysFrom > begin ? c.daysFrom : begin, last = c.expiry && plusDays(c.expiry, GRACE_DAYS) < to ? plusDays(c.expiry, GRACE_DAYS) : to;
+    const first = c.daysFrom > begin ? c.daysFrom : begin, stop = c.leaving && endOf(c) === c.leaving ? c.leaving : c.rolling || !c.expiry ? to : plusDays(c.expiry, GRACE_DAYS), last = stop < to ? stop : to;
     if (days.length) for (let d = first; d <= last; d = plusDays(d, 1)) {
-      if (days.includes(weekday(d)) && !settled.has(d)) all.push({ id: '', client: c.id, date: d, time: c.time, status: 'Planned', pack: c.pack, usual: d, note: '' });
+      if (days.includes(weekday(d)) && !settled.has(d) && !isFrozen(c, d)) all.push({ id: '', client: c.id, date: d, time: c.time, status: 'Planned', pack: c.pack, usual: d, note: '' });
     }
     const { taken, used } = packOf(c, sessions);
     let next = used;

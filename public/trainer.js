@@ -383,7 +383,7 @@ export function trainerDemo(Demo,ymd){
       this.save();return this.out();
     },
     saveProgress(f){
-      const d=this.load(),r=v=>v?Math.round(v*10)/10:0,old=d.progress.find(p=>p.client===f.client&&p.date===f.date),next={weight:r(f.weight),waist:r(f.waist),note:f.note||''};
+      const d=this.load(),r=v=>v?Math.round(v*100)/100:0,old=d.progress.find(p=>p.client===f.client&&p.date===f.date),next={weight:r(f.weight),waist:r(f.waist),note:f.note||''};
       if(old)Object.assign(old,next);else d.progress.push({id:f.id,client:f.client,date:f.date,...next});
       d.progress.sort((a,b)=>a.date.localeCompare(b.date));this.save();return this.out();
     },

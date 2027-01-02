@@ -9,6 +9,7 @@
  * It keeps every check-in until it reads "OK", so when Google or the owner's plan is not ready we say no and it tries again later.
  */
 import { plusDays } from '../public/trainer-rules.js';
+import { wallClock } from './clock.js';
 import { parts } from './gym.js';
 import { log } from './log.js';
 import { readText } from './read-text.js';
@@ -26,12 +27,7 @@ export function cleanSerial(v) {
 }
 
 /* ---------------- the gym's own clock ---------------- */
-export const HOME_ZONE = 'Asia/Kolkata';
-export function cleanZone(v) {
-  try { return new Intl.DateTimeFormat('en', { timeZone: String(v || HOME_ZONE) }).resolvedOptions().timeZone; } catch { return HOME_ZONE; }
-}
-/** Date and time on the wall there, as '2027-01-01 18:05:09'. */
-export const wallClock = (zone, now = Date.now()) => new Date(now).toLocaleString('sv-SE', { timeZone: zone });
+export { HOME_ZONE, cleanZone, wallClock } from './clock.js';
 /** The machine sets its own clock with this: whole hours as hours, anything else as minutes (India is 330). */
 export function zoneForMachine(zone, now = Date.now()) {
   const sec = Math.floor(now / 1000) * 1000;

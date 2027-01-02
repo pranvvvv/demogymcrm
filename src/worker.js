@@ -12,15 +12,17 @@
  * Settings are listed in SAAS-SETUP.md.
  */
 import { change, dashboard, isAdmin } from './admin.js';
+import { cleanZone } from './clock.js';
+import { COUNTRIES } from '../public/countries.js';
 import { b64url, hex, open, randomToken, seal, sha256 } from './crypto.js';
 import { AppError, authUrl, exchangeCode, hasSheetAccess } from './google.js';
 import { hourNow, today } from './gym.js';
 import { log, logError } from './log.js';
 import { isMachineCall, machineCall } from './machine.js';
-import { PLANS, TRIAL_DAYS, TRIAL_WARN_DAYS, accessOf, plansFor } from './plans.js';
+import { MONEY, PLANS, TRIAL_DAYS, TRIAL_WARN_DAYS, accessOf, marketOf, plansFor, priceText } from './plans.js';
 import { openOffer } from './offer.js';
 import { readText } from './read-text.js';
-import { canPay, newOrder, payMode, settle, webhook } from './pay.js';
+import { canPay, dodoWebhook, newOrder, payLive, settle, webhook } from './pay.js';
 import { canEmail, sendEmail, trialEmail } from './report.js';
 import { dueReports, ensureAccount, getAccount, logUse, markTrialMail, saveError, signInWithGoogle, trialsToMail, updateGoogle } from './supabase.js';
 
@@ -83,7 +85,7 @@ async function finishSignIn(request, env, url) {
   try {
     const t = await exchangeCode(env, url.searchParams.get('code'), flow.verifier, url.origin + '/auth/callback');
     const user = await signInWithGoogle(env, { idToken: t.id_token, accessToken: t.access_token, nonce: flow.nonce });
-    await ensureAccount(env, user);
+    await ensureAccount(env, user, COUNTRIES.some((c) => c.id === request.cf?.country) ? request.cf.country : '');
     if (hasSheetAccess(t.scope)) {
       if (t.refresh_token) {
         await updateGoogle(env, user.id, { refresh_token_enc: await seal(env.APP_SECRET, 'google', t.refresh_token, user.id) });
@@ -118,6 +120,11 @@ async function api(request, env, url, note, ctx) {
     return json({ ok: status === 200 }, status);
   }
 
+  if (path === '/api/dodo' && request.method === 'POST') { // signed by Dodo
+    const status = await dodoWebhook(env, request, (user) => gymOf(env, user).refresh(user));
+    return json({ ok: status === 200 }, status);
+  }
+
   if (request.method !== 'GET') {
     // Only our own pages may change anything.
     if (request.headers.get('origin') !== url.origin) return fail('Not allowed', 403);
@@ -138,7 +145,7 @@ async function api(request, env, url, note, ctx) {
     return json({ ok: true, data: {
       name: a.name, email: a.email, gym: a.gym, kind: a.kind, whatsapp: a.whatsapp,
       googleOk: !!a.google.refresh_token_enc, sheetUrl: id ? 'https://docs.google.com/spreadsheets/d/' + id + '/edit' : null,
-      access: accessOf(a.sub), plans: plansFor(a.kind), warnDays: TRIAL_WARN_DAYS,
+      access: accessOf(a.sub), plans: plansFor(a.kind, a.country), money: MONEY[marketOf(a.country)], country: a.country, warnDays: TRIAL_WARN_DAYS,
       admin: isAdmin(env, a) || undefined,
       billing: canPay(env, a),
       picker: env.GOOGLE_API_KEY && env.GOOGLE_APP_ID ? { key: env.GOOGLE_API_KEY, appId: env.GOOGLE_APP_ID } : null,
@@ -152,7 +159,7 @@ async function api(request, env, url, note, ctx) {
   // Not through the gym's queue: that one is closed to owners whose plan has ended.
   if (path === '/api/pay/order' || path === '/api/pay/check') {
     try {
-      if (path === '/api/pay/order') return json({ ok: true, data: await newOrder(env, uid, body.plan) });
+      if (path === '/api/pay/order') return json({ ok: true, data: await newOrder(env, uid, body.plan, url.origin) });
       const paid = !!await settle(env, body.order, uid);
       if (paid) await gym.refresh(uid);
       return json({ ok: true, data: { paid } });
@@ -169,7 +176,7 @@ async function api(request, env, url, note, ctx) {
     if (out.ok && job === 'action' && args[0] !== 'getData') ctx.waitUntil(logUse(env, uid, today(), 0, 1));
     return json(out, out.ok ? 200 : out.code === 'signed_out' ? 401 : out.code === 'plan_needed' ? 402 : 400);
   };
-  if (path === '/api/setup') return run('setup', { gym: body.gym, whatsapp: body.whatsapp, type: body.type === 'trainer' ? 'trainer' : 'gym', country: body.country, replace: body.replace === true });
+  if (path === '/api/setup') return run('setup', { gym: body.gym, whatsapp: body.whatsapp, type: body.type === 'trainer' ? 'trainer' : 'gym', country: body.country, zone: String(body.zone || ''), replace: body.replace === true });
   if (path === '/api/use-sheet') return run('useSheet', body.id);
   if (path === '/api/picker-token') return run('pickerToken');
   if (path === '/api/push-key') return run('pushKey');
@@ -220,6 +227,19 @@ async function adminPage(request, env, url) {
   return env.ASSETS.fetch(request);
 }
 
+/** Visitors from the UK and the USA see the prices there. Any page can be looked at as if from there: /?in=GB */
+async function localPage(request, env, url) {
+  const res = await env.ASSETS.fetch(request), market = marketOf(url.searchParams.get('in') || request.cf?.country);
+  if (market === 'IN' || !/text\/html/.test(res.headers.get('content-type') || '')) return res;
+  const out = new Response(res.body, res);
+  out.headers.delete('etag'); // the file is the same everywhere, this page is not
+  out.headers.set('cache-control', 'private, no-store');
+  return new HTMLRewriter()
+    .on('[data-price]', { element(el) { const [kind, id, per] = el.getAttribute('data-price').split(' '), p = plansFor(kind, market).find((x) => x.id === id); el.setInnerContent(priceText(per ? Math.round(p.price / p.months) : p.price, market)); } })
+    .on('[data-only]', { element(el) { if (el.getAttribute('data-only') !== market && el.getAttribute('data-only') !== 'abroad') el.remove(); else el.removeAttribute('hidden'); } })
+    .transform(out);
+}
+
 const busy = () => json({ ok: false, error: 'Too many taps at once. Wait a minute and try again.', code: 'slow_down' }, 429, { 'retry-after': '60' });
 
 /** One log line per call. Chart the 95th percentile of `ms` in Cloudflare; see SAAS-SETUP.md. */
@@ -236,24 +256,26 @@ async function loggedApi(request, env, url, ctx) {
 }
 
 /* ---------------- mornings ---------------- */
-async function mornings(env) {
+/** Every gym has its own morning, by its own clock. */
+async function mornings(env, at) {
   if (!ready(env) || !env.APP_URL) return;
-  const due = await dueReports(env, today(), hourNow(), 20);
-  await Promise.all(due.map(async ({ user_id }) => {
-    const out = await gymOf(env, user_id).run(user_id, 'morning', [env.APP_URL.replace(/\/$/, '')]);
+  const due = await dueReports(env, at, 20);
+  await Promise.all(due.map(async ({ user_id, day }) => {
+    const out = await gymOf(env, user_id).run(user_id, 'morning', [env.APP_URL.replace(/\/$/, ''), day]);
     // Nobody to retry for: plan over, or Google must be reconnected in the app.
-    if (!out.ok && out.code) await updateGoogle(env, user_id, { last_report_date: today() });
+    if (!out.ok && out.code) await updateGoogle(env, user_id, { last_report_date: day });
     else if (!out.ok) await updateGoogle(env, user_id, {}); // moves to the back of the queue
   }));
 }
 
 /** Tells owners by email that their free trial is ending, then that it has ended. Never at night. */
 async function trialMails(env, at) {
-  const hour = hourNow(at);
-  if (!ready(env) || !env.APP_URL || !canEmail(env) || hour < 8 || hour >= 21) return;
-  for (const t of await trialsToMail(env, TRIAL_WARN_DAYS, 20)) {
+  if (!ready(env) || !env.APP_URL || !canEmail(env)) return;
+  const zoneOf = (t) => { const g = t.profiles.google_connections; return cleanZone((Array.isArray(g) ? g[0] : g || {})?.zone); };
+  const awake = (await trialsToMail(env, TRIAL_WARN_DAYS, 200)).filter((t) => { const h = hourNow(at, zoneOf(t)); return h >= 8 && h < 21; });
+  for (const t of awake.slice(0, 20)) {
     try {
-      await sendEmail(env, t.profiles.email, trialEmail(t.mail, t.profiles, t.trial_ends_at, env.APP_URL.replace(/\/$/, ''), payMode(env) === 'live'), `trial-${t.mail}-${t.user_id}`);
+      await sendEmail(env, t.profiles.email, trialEmail(t.mail, t.profiles, t.trial_ends_at, env.APP_URL.replace(/\/$/, ''), payLive(env, t.profiles), zoneOf(t)), `trial-${t.mail}-${t.user_id}`);
       await markTrialMail(env, t.user_id, t.mail);
       log('trial_email_sent', { mail: t.mail });
     } catch (err) { logError('trial_email_failed', err); await saveError(env, 'trial email', err, t.user_id); } // tried again in ten minutes
@@ -281,11 +303,12 @@ export default {
       if (url.pathname === '/auth/callback') return await finishSignIn(request, env, url);
       if (url.pathname === '/admin' || url.pathname === '/admin.html') return await adminPage(request, env, url);
       if (url.pathname === '/' && !url.search && env.APP_SECRET && await sessionUser(request, env, url)) return go('/app');
+      if (url.pathname === '/' || url.pathname === '/terms') return await localPage(request, env, url);
     } catch (err) {
       logError('page_failed', err, { path: url.pathname });
       return go('/?error=failed');
     }
     return env.ASSETS.fetch(request);
   },
-  async scheduled(event, env, ctx) { ctx.waitUntil(mornings(env)); ctx.waitUntil(trialMails(env, event.scheduledTime)); },
+  async scheduled(event, env, ctx) { ctx.waitUntil(mornings(env, event.scheduledTime)); ctx.waitUntil(trialMails(env, event.scheduledTime)); },
 };

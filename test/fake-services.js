@@ -7,7 +7,7 @@ const colIndex = (c) => c.charCodeAt(0) - 65;
 export function fakeServices() {
   const f = {
     profiles: new Map(), google_connections: new Map(), subscriptions: new Map(), users: new Map(),
-    sheets: new Map(), emails: [], pushes: [], whatsapp: [], calls: [], rpc: [], adminLog: [], orders: new Map(), payments: [], offer: { active: true, spots: 30, months: 3, taken: 28 }, authRequests: new Map(),
+    sheets: new Map(), emails: [], pushes: [], whatsapp: [], calls: [], rpc: [], adminLog: [], orders: new Map(), checkouts: [], dodo: new Map(), payments: [], offer: { active: true, spots: 30, months: 3, taken: 28 }, authRequests: new Map(),
     nextUser: { sub: 'g1', email: 'owner@example.com', name: 'Asha Rao' },
     scope: 'openid email profile https://www.googleapis.com/auth/drive.file',
     grantRefresh: true, revoked: new Set(), emailDown: false, maxParallelWrites: 0,
@@ -29,6 +29,11 @@ export function fakeServices() {
       const a = await req.json();
       f.rpc.push([table, a]);
       if (table === 'admin_data') return json({ users: [...f.profiles.values()].map((p) => ({ id: p.id, email: p.email, name: p.name, gym: p.gym_name, whatsapp: p.whatsapp, kind: p.kind, pending: p.pending_edit, note: p.admin_note, ...f.subscriptions.get(p.id) })), payments: [], usage: [], log: f.adminLog, errors: [], errorsDay: 0 });
+      if (table === 'due_reports') {
+        const here = (g) => new Intl.DateTimeFormat('sv-SE', { timeZone: g.zone, dateStyle: 'short', timeStyle: 'medium' }).format(new Date(a.p_now));
+        return json([...f.google_connections.values()].filter((g) => { const h = Number(here(g).slice(11, 13)); return g.spreadsheet_id && g.refresh_token_enc && h >= g.report_hour && h <= g.report_hour + 2 &&
+          (!g.last_report_date || g.last_report_date < here(g).slice(0, 10)); }).map((g) => ({ user_id: g.user_id, day: here(g).slice(0, 10) })));
+      }
       if (table === 'undo_payment') return json(false);
       return table === 'add_payment' ? json('2027-01-26T00:00:00+00:00') : new Response(null, { status: 204 });
     }
@@ -43,8 +48,8 @@ export function fakeServices() {
       const row = await req.json();
       if (!f[table].has(row[pk])) {
         const base = { subscriptions: { trial_ends_at: new Date(Date.now() + 7 * 864e5).toISOString(), plan: null, paid_until: null, trial_mail: null },
-          google_connections: { refresh_token_enc: null, spreadsheet_id: null, report_hour: 7, last_report_date: null },
-          profiles: { gym_name: '', whatsapp: '', kind: 'gym' } }[table];
+          google_connections: { refresh_token_enc: null, spreadsheet_id: null, report_hour: 7, last_report_date: null, zone: 'Asia/Kolkata' },
+          profiles: { gym_name: '', whatsapp: '', kind: 'gym', country: '' } }[table];
         f[table].set(row[pk], { ...base, ...row });
       }
       return new Response(null, { status: 201 });
@@ -62,12 +67,9 @@ export function fakeServices() {
       const [gt, lte] = ['gt', 'lte'].map((k) => Date.parse(url.searchParams.getAll('trial_ends_at').find((v) => v.startsWith(k + '.')).slice(k.length + 1)));
       const told = url.searchParams.get('trial_mail') === 'is.null' ? [null] : [null, 'soon'];
       return json([...f.subscriptions.values()].filter((s) => !s.paid_until && Date.parse(s.trial_ends_at) > gt && Date.parse(s.trial_ends_at) <= lte && told.includes(s.trial_mail))
-        .map((s) => ({ user_id: s.user_id, trial_ends_at: s.trial_ends_at, profiles: f.profiles.get(s.user_id) })));
+        .map((s) => ({ user_id: s.user_id, trial_ends_at: s.trial_ends_at, profiles: { ...f.profiles.get(s.user_id), google_connections: f.google_connections.get(s.user_id) } })));
     }
-    const [gte, lte] = ['gte', 'lte'].map((k) => Number(url.searchParams.getAll('report_hour').find((v) => v.startsWith(k)).slice(4)));
-    const day = url.searchParams.get('or').match(/lt\.([\d-]+)/)[1];
-    return json([...f.google_connections.values()].filter((g) => g.spreadsheet_id && g.refresh_token_enc && g.report_hour >= gte && g.report_hour <= lte &&
-      (!g.last_report_date || g.last_report_date < day)).map((g) => ({ user_id: g.user_id })));
+    return json({ message: 'no such call' }, 404);
   };
 
   const cellOf = (c) => { const v = c && c.userEnteredValue; return v ? v.numberValue ?? v.stringValue : ''; };
@@ -178,6 +180,12 @@ export function fakeServices() {
       }
       if (!f.orders.has(id)) return json({ error: { description: 'The id provided does not exist' } }, 400);
       return json(more === 'payments' ? { items: f.payments.filter((p) => p.order_id === id) } : f.orders.get(id));
+    }
+    if (url.host === 'test.dodopayments.com' || url.host === 'live.dodopayments.com') {
+      if (req.headers.get('authorization') !== 'Bearer dodo_k') return json({ message: 'no key' }, 401);
+      if (url.pathname === '/checkouts') { const b = await req.json(); f.checkouts.push(b); return json({ session_id: 'cks_1', checkout_url: 'https://test.checkout.dodopayments.com/session/cks_1' }); }
+      const p = f.dodo.get(url.pathname.split('/').pop());
+      return p ? json(p) : json({ message: 'not found' }, 404);
     }
     if (url.host === 'api.resend.com') {
       if (f.emailDown) return json({}, 500);
