@@ -25,10 +25,10 @@ export async function signInWithGoogle(env, { idToken, accessToken, nonce }) {
 }
 
 /** Makes sure the account rows exist. The trial starts here, once, and is never restarted. */
-export async function ensureAccount(env, user) {
+export async function ensureAccount(env, user, country = '') {
   const meta = user.user_metadata || {};
   const once = { prefer: 'resolution=ignore-duplicates,return=minimal' };
-  await sb(env, 'POST', '/rest/v1/profiles?on_conflict=id', { ...once, body: { id: user.id, email: user.email, name: meta.full_name || meta.name || '' } });
+  await sb(env, 'POST', '/rest/v1/profiles?on_conflict=id', { ...once, body: { id: user.id, email: user.email, name: meta.full_name || meta.name || '', country } });
   await sb(env, 'POST', '/rest/v1/subscriptions?on_conflict=user_id', { ...once, body: { user_id: user.id } });
   await sb(env, 'POST', '/rest/v1/google_connections?on_conflict=user_id', { ...once, body: { user_id: user.id } });
 }
@@ -38,7 +38,7 @@ export async function getAccount(env, userId) {
   const p = rows && rows[0];
   if (!p) return null;
   const one = (v) => (Array.isArray(v) ? v[0] : v) || {};
-  return { id: p.id, email: p.email, name: p.name, gym: p.gym_name, whatsapp: p.whatsapp, kind: p.kind, pending: p.pending_edit, google: one(p.google_connections), sub: one(p.subscriptions) };
+  return { id: p.id, email: p.email, name: p.name, gym: p.gym_name, whatsapp: p.whatsapp, kind: p.kind, country: p.country || '', pending: p.pending_edit, google: one(p.google_connections), sub: one(p.subscriptions) };
 }
 
 export const updateProfile = (env, userId, patch) =>
@@ -47,19 +47,13 @@ export const updateProfile = (env, userId, patch) =>
 export const updateGoogle = (env, userId, patch) =>
   sb(env, 'PATCH', '/rest/v1/google_connections?user_id=eq.' + q(userId), { body: { ...patch, updated_at: new Date().toISOString() }, prefer: 'return=minimal' });
 
-/** Gyms whose morning report is due. Looks back two hours so a failed send is retried, then dropped. */
-export async function dueReports(env, today, hour, limit) {
-  return sb(env, 'GET', '/rest/v1/google_connections?select=user_id' +
-    '&spreadsheet_id=not.is.null&refresh_token_enc=not.is.null' +
-    '&report_hour=lte.' + hour + '&report_hour=gte.' + Math.max(0, hour - 2) +
-    '&or=(last_report_date.is.null,last_report_date.lt.' + today + ')' +
-    '&order=updated_at.asc&limit=' + limit);
-}
+/** Gyms whose morning is here by their own clock, as { user_id, day }. The rule is in migration 0007. */
+export const dueReports = (env, now, limit) => rpc(env, 'due_reports', { p_now: new Date(now).toISOString(), p_limit: limit });
 
 const DAY = 864e5, stamp = (t) => q(new Date(t).toISOString());
 /** Unpaid accounts, without free days from the admin, whose trial ends within `days` and who have not been told, or whose trial ended in the last two days. */
 export async function trialsToMail(env, days, limit, now = Date.now()) {
-  const list = async (mail, from, to, told) => (await sb(env, 'GET', '/rest/v1/subscriptions?select=user_id,trial_ends_at,profiles(email,gym_name,kind)&paid_until=is.null&free_until=is.null&blocked_at=is.null' +
+  const list = async (mail, from, to, told) => (await sb(env, 'GET', '/rest/v1/subscriptions?select=user_id,trial_ends_at,profiles(email,gym_name,kind,country,google_connections(zone))&paid_until=is.null&free_until=is.null&blocked_at=is.null' +
     '&trial_ends_at=gt.' + stamp(from) + '&trial_ends_at=lte.' + stamp(to) + told + '&order=trial_ends_at.asc&limit=' + limit)).map((r) => ({ ...r, mail }));
   return [
     ...await list('soon', now, now + days * DAY, '&trial_mail=is.null'),
@@ -76,8 +70,8 @@ export const adminData = (env, day) => rpc(env, 'admin_data', { p_today: day });
 export const adminLog = (env, line) => sb(env, 'POST', '/rest/v1/admin_log', { body: line, prefer: 'return=minimal' });
 export const updateSub = (env, userId, patch) =>
   sb(env, 'PATCH', '/rest/v1/subscriptions?user_id=eq.' + q(userId), { body: { ...patch, updated_at: new Date().toISOString() }, prefer: 'return=minimal' });
-export const addPayment = (env, { user, plan, months, paise, via, ref, note }) =>
-  rpc(env, 'add_payment', { p_user: user, p_plan: plan, p_months: months, p_amount_paise: paise, p_provider: via, p_ref: ref, p_note: note });
+export const addPayment = (env, { user, plan, months, paise, via, ref, note, currency = 'INR' }) =>
+  rpc(env, 'add_payment', { p_user: user, p_plan: plan, p_months: months, p_amount_paise: paise, p_provider: via, p_ref: ref, p_note: note, p_currency: currency });
 export const undoPayment = (env, userId, id) => rpc(env, 'undo_payment', { p_user: userId, p_id: id });
 /** Before an account is deleted: its payments stop counting as monthly revenue from today, and its log lines lose their details. */
 export async function endPayments(env, userId) {

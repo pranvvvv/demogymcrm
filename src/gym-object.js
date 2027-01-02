@@ -4,25 +4,37 @@
  * Kept in memory only, to save trips: the account, a short-lived Google access key and the sheet's tab list.
  * Kept in storage: IDs of recent saves, which phones want the morning alert, and the serial numbers of the gym's machines. Never any member data.
  * A fingerprint machine has an object of its own in the same namespace, named 'machine:' and its serial number. It only knows whose machine it is.
- * (One class for both, because a new class would stop Cloudflare from rolling back to the version before it.)
+ * An object named 'link:' and a gym's code knows whose pages for members those are. One named 'staff:' and a hashed email knows which gyms that person helps.
+ * (One class for all,  because a new class would stop Cloudflare from rolling back to the version before it.)
  */
 import { DurableObject } from 'cloudflare:workers';
 import { addVisits, attendance, linkNumber } from './attendance.js';
+import { guestCall, memberKey, newCode, payAt } from './guest.js';
+import { canCollect, checkAll, checkOne, startCollecting, stopCollecting, tryKey } from './collect.js';
 import { AppError, createSheet, refreshAccess } from './google.js';
-import { country } from '../public/countries.js';
-import { checkExistingSheet, cleanPhone, newSheetDoc, today } from './gym.js';
+import { country, zoneFor } from '../public/countries.js';
+import { today } from './clock.js';
+import './club.js';
+import { checkExistingSheet, cleanPhone, newSheetDoc } from './gym.js';
 import { log, logError } from './log.js';
 import { cleanSerial, cleanZone, machineOf, wallClock } from './machine.js';
 import { accessOf } from './plans.js';
 import { checkEndpoint, newPushKeys, sendPush } from './push.js';
-import { nice } from './report.js';
-import { open } from './crypto.js';
+import { canEmail, nice, sendEmail } from './report.js';
+import { reminderEmail } from './member-mail.js';
+import { hex, open, seal, sha256 } from './crypto.js';
 import { getAccount, saveError, updateGoogle, updateProfile } from './supabase.js';
 import { newTrainerDoc, openAnySheet } from './trainer.js';
 import { sendReminder, testNumbers } from './whatsapp.js';
 
 const ACTIONS = ['saveClient', 'markPaid', 'renewClient', 'deleteClient', 'markReminded', 'saveSettings', 'savePlans',
+  'changeMember', 'importClients', 'declineRequest', 'saveClass', 'stopClass', 'bookClass', 'markBooking',
   'saveSession', 'saveProgress', 'deleteProgress']; // the last three are for trainers only
+/** What staff may do. Settings, prices, deleting and bringing in members stay with the owner. */
+export const STAFF_ACTIONS = ['getData', 'saveClient', 'markPaid', 'renewClient', 'markReminded', 'changeMember', 'declineRequest', 'bookClass', 'markBooking', 'saveSession', 'saveProgress'];
+const STAFF_JOBS = ['action', 'attendance', 'links'];
+const MAX_STAFF = 20, GUESTS_A_MINUTE = 40;
+export const staffName = async (email) => 'staff:' + hex(await sha256(String(email).trim().toLowerCase()));
 const ACCOUNT_MS = 60_000, TABS_MS = 600_000, KEEP_IDS = 300, MAX_PHONES = 10, MAX_MACHINES = 5;
 
 export class Gym extends DurableObject {
@@ -31,13 +43,18 @@ export class Gym extends DurableObject {
   key = null; // { sealed, token, until }
   tabs = null; // { id, info, until }
 
-  /** Every call waits its turn and answers { ok, data } or { ok, error, code }. */
-  run(userId, job, args = []) {
+  /** Every call waits its turn and answers { ok, data } or { ok, error, code }. `staff` is the email of whoever asks, when it is not the owner. */
+  run(userId, job, args = [], staff = '') {
     const turn = this.queue.then(async () => {
       try {
         const account = await this.account(userId);
         if (!account) throw new AppError('Please sign in again.', 'signed_out');
         if (!accessOf(account.sub).ok) throw new AppError('Your plan has ended.', 'plan_needed');
+        if (staff) {
+          // Looked up on every call, so someone who was taken off the list is out at once.
+          if (!(await this.staffList()).some((p) => p.email === staff)) throw new AppError('You no longer have access. Ask the owner to add you again.', 'signed_out');
+          if (!STAFF_JOBS.includes(job) || job === 'action' && !STAFF_ACTIONS.includes(args[0]) || job === 'attendance' && !['list', 'status', 'link'].includes(args[0])) throw new AppError('Only the owner can do this.');
+        }
         return { ok: true, data: await this[job](account, ...args) };
       } catch (err) {
         if (!(err instanceof AppError)) {
@@ -64,6 +81,9 @@ export class Gym extends DurableObject {
   /** The account was deleted: nothing of it stays here. */
   async forget() {
     for (const m of await this.machines()) await machineOf(this.env, m.serial).machineFree(m.uid);
+    const link = await this.ctx.storage.get('link');
+    if (link) await this.named('link:' + link).linkFree();
+    for (const p of await this.staffList()) await this.named(await staffName(p.email)).staffDrop(p.uid);
     this.known = this.key = this.tabs = null;
     await this.ctx.storage.deleteAll();
   }
@@ -126,9 +146,9 @@ export class Gym extends DurableObject {
 
   /** The sheet decides. The account keeps a copy of the report hour, of the names and number it was set up with, and of whether it is a gym or a trainer. */
   async matchAccount(account, s) {
-    if (s.reportHour !== account.google.report_hour) await this.saveGoogle(account, { report_hour: s.reportHour });
+    if (s.reportHour !== account.google.report_hour || s.zone !== account.google.zone) await this.saveGoogle(account, { report_hour: s.reportHour, zone: s.zone });
     const want = { gym: ['gym_name', s.gym], name: ['name', s.owner === 'Owner' ? '' : s.owner], whatsapp: ['whatsapp', s.ownerPhone],
-      kind: ['kind', s.type] };
+      kind: ['kind', s.type], country: ['country', s.country] };
     const stale = Object.keys(want).filter((k) => want[k][1] && want[k][1] !== account[k]);
     if (!stale.length) return;
     // Already safe in the sheet. If this copy fails, the next visit tries again.
@@ -139,9 +159,10 @@ export class Gym extends DurableObject {
   }
 
   /** Makes the owner's sheet. `replace` is only for a sheet that was deleted. */
-  async setup(account, { gym, whatsapp, type, country: id, replace }) {
+  async setup(account, { gym, whatsapp, type, country: id, zone, replace }) {
     gym = String(gym || '').trim().slice(0, 80);
     const place = country(id), phone = cleanPhone(whatsapp, place.cc);
+    zone = zoneFor(place.id, zone);
     if (!gym) throw new AppError(type === 'trainer' ? 'Please enter your name.' : 'Please enter your gym name.');
     if (phone.length < 10 || phone.length > 15) throw new AppError(place.cc === '91' ? 'Please enter a 10-digit WhatsApp number.' : 'Please enter a valid WhatsApp number.');
     if (account.google.spreadsheet_id) {
@@ -149,9 +170,10 @@ export class Gym extends DurableObject {
       const gone = await this.sheet(account).then(() => false, (e) => { if (e.code === 'sheet_missing') return true; throw e; });
       if (!gone) return null;
     }
-    const made = await createSheet(await this.token(account), (type === 'trainer' ? newTrainerDoc : newSheetDoc)({ gym, owner: account.name, whatsapp: phone, email: account.email, place }));
-    await this.saveGoogle(account, { spreadsheet_id: made.spreadsheetId, report_hour: 7, last_report_date: today() });
-    await updateProfile(this.env, account.id, { gym_name: gym, whatsapp: phone, kind: type });
+    const made = await createSheet(await this.token(account), (type === 'trainer' ? newTrainerDoc : newSheetDoc)({ gym, owner: account.name, whatsapp: phone, email: account.email, place, zone }));
+    await this.saveGoogle(account, { spreadsheet_id: made.spreadsheetId, report_hour: 7, zone, last_report_date: today(Date.now(), zone) });
+    await updateProfile(this.env, account.id, { gym_name: gym, whatsapp: phone, kind: type, country: place.id });
+    this.known = null; // the country decides on plans and machines, so read it afresh
     return null;
   }
 
@@ -160,13 +182,100 @@ export class Gym extends DurableObject {
     const token = await this.token(account);
     await checkExistingSheet(token, id);
     const { settings } = await openAnySheet(token, id, account.email);
-    await this.saveGoogle(account, { spreadsheet_id: id, report_hour: settings.reportHour, last_report_date: today() });
-    await updateProfile(this.env, account.id, { gym_name: settings.gym, whatsapp: settings.ownerPhone, kind: settings.type });
+    await this.saveGoogle(account, { spreadsheet_id: id, report_hour: settings.reportHour, zone: settings.zone, last_report_date: today(Date.now(), settings.zone) });
+    await updateProfile(this.env, account.id, { gym_name: settings.gym, whatsapp: settings.ownerPhone, kind: settings.type, country: settings.country });
+    this.known = null; // the country decides on plans and machines, so read it afresh
     return null;
   }
 
   /** Short-lived key for Google's own file picker. It only reaches files this app made or was given. */
   async pickerToken(account) { return this.token(account); }
+
+  named(name) { return this.env.GYM.get(this.env.GYM.idFromName(name)); }
+
+  /* ---------------- pages for members ---------------- */
+  /** The gym's own code, made when first asked for. `fresh` throws the old one away, and every link and poster with it. */
+  async code(account, fresh) {
+    const old = await this.ctx.storage.get('link');
+    if (old && !fresh) return old;
+    const code = newCode();
+    await this.named('link:' + code).linkSet(account.id);
+    await this.ctx.storage.put('link', code);
+    if (old) await this.named('link:' + old).linkFree();
+    return code;
+  }
+  async links(account, { member, fresh } = {}) {
+    const code = await this.code(account, fresh === true);
+    return { code, key: member ? await memberKey(this.env.APP_SECRET, account.id, code, String(member)) : '' };
+  }
+  guests = []; // when the last ones came
+  /** From a member's phone. What goes wrong inside is never told to them. */
+  async guest(account, what, body) {
+    this.guests = this.guests.filter((t) => t > Date.now() - 60_000);
+    if (this.guests.push(Date.now()) > GUESTS_A_MINUTE) throw new AppError('Many people are using this page right now. Please try again in a minute.');
+    const code = await this.ctx.storage.get('link');
+    if (!code || code !== body.code) throw new AppError('This link does not work any more. Please ask for a new one.');
+    const member = body.member && body.key && await memberKey(this.env.APP_SECRET, account.id, code, String(body.member)) === body.key ? String(body.member) : '';
+    const sheet = await this.sheet(account), out = await guestCall(sheet, what, body, member);
+    if (this.tabs) this.tabs.info = sheet.info;
+    if (what === 'in') await this.ctx.storage.put('qrAt', Date.now());
+    return out;
+  }
+  async linkSet(uid) { await this.ctx.storage.put('whose', uid); }
+  async linkWhose() { return await this.ctx.storage.get('whose') || ''; }
+  async linkFree() { await this.ctx.storage.deleteAll(); }
+
+  /* ---------------- staff ---------------- */
+  async staffList() { return await this.ctx.storage.get('staff') || []; }
+  async staff(account, job, { email, name } = {}) {
+    let list = await this.staffList();
+    email = String(email || '').trim().toLowerCase();
+    if (job === 'add') {
+      if (!(email.length <= 200 && /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;"]+$/.test(email))) throw new AppError('Please enter the Google email address they will sign in with.');
+      if (email === account.email.toLowerCase()) throw new AppError('That is your own address.');
+      if (list.length >= MAX_STAFF) throw new AppError(`You can add up to ${MAX_STAFF} people.`);
+      if (!list.some((p) => p.email === email)) {
+        list = [...list, { email, name: String(name || '').trim().slice(0, 60), uid: account.id }];
+        await this.named(await staffName(email)).staffAdd(account.id);
+        await this.ctx.storage.put('staff', list);
+      }
+    } else if (job === 'remove') {
+      list = list.filter((p) => p.email !== email);
+      await this.ctx.storage.put('staff', list);
+      await this.named(await staffName(email)).staffDrop(account.id);
+    } else if (job !== 'list') throw new AppError('Unknown action');
+    return list.map((p) => ({ email: p.email, name: p.name }));
+  }
+  /* Only in an object named after a staff member. */
+  async staffAdd(uid) { await this.ctx.storage.put('gyms', [uid, ...(await this.staffGyms()).filter((x) => x !== uid)]); }
+  async staffDrop(uid) { const left = (await this.staffGyms()).filter((x) => x !== uid); if (left.length) await this.ctx.storage.put('gyms', left); else await this.ctx.storage.deleteAll(); }
+  async staffGyms() { return await this.ctx.storage.get('gyms') || []; }
+  /** Is this person still on the list? */
+  async hasStaff(email) { return (await this.staffList()).find((p) => p.email === email) || null; }
+
+  /* ---------------- collecting from members, with the gym's own account ---------------- */
+  async collectHow(account) {
+    const c = canCollect(this.env) && await this.ctx.storage.get('collect');
+    const key = c && await open(this.env.APP_SECRET, 'collect', c.sealed, account.id);
+    return key ? { by: c.by, key } : null;
+  }
+  async collect(account, job, { by, key, member } = {}) {
+    if (!canCollect(this.env)) throw new AppError('This is not switched on yet.');
+    if (job === 'connect') {
+      key = await tryKey(by, key);
+      await this.ctx.storage.put('collect', { by, sealed: await seal(this.env.APP_SECRET, 'collect', key, account.id) });
+    } else if (job === 'disconnect') await this.ctx.storage.delete('collect');
+    const how = await this.collectHow(account);
+    if (['connect', 'disconnect', 'status'].includes(job)) return { by: how ? how.by : '', test: !!how && /_test_|^sandbox/.test(how.key) };
+    if (!how) throw new AppError('Connect Stripe or GoCardless in Settings first.');
+    const sheet = await this.sheet(account), c = sheet.client(member);
+    let url = '';
+    if (job === 'start') url = await startCollecting(sheet, how, c, this.env.APP_URL.replace(/\/$/, '') + '/thanks');
+    else if (job === 'stop') await stopCollecting(sheet, how, c);
+    else if (job === 'check' && c.autoRef) await checkOne(sheet, how, c);
+    if (this.tabs) this.tabs.info = sheet.info;
+    return { url, data: sheet.data() };
+  }
 
   /* ---------------- check-ins from the gym's machine ---------------- */
   async machines() { return await this.ctx.storage.get('machines') || []; }
@@ -184,6 +293,8 @@ export class Gym extends DurableObject {
     let list = await this.machines();
     serial = cleanSerial(serial);
     if (job === 'add') {
+      // Fingerprints have strict laws of their own there, see SAAS-SETUP.md.
+      if (['GB', 'US'].includes(account.country)) throw new AppError('Fingerprint machines are not available in your country. Use the QR code check-in.');
       if (!serial) throw new AppError('Please check the serial number. It has only letters and numbers, without spaces.');
       if (!list.some((m) => m.serial === serial)) {
         if (list.length >= MAX_MACHINES) throw new AppError(`You can connect up to ${MAX_MACHINES} machines.`);
@@ -203,15 +314,16 @@ export class Gym extends DurableObject {
       await linkNumber(sheet, number, member);
       if (this.tabs) this.tabs.info = sheet.info;
     } else if (job !== 'list' && job !== 'status') throw new AppError('Unknown action');
+    const qr = await this.ctx.storage.get('qrAt') || 0;
     const machines = await Promise.all(list.map(async (m) => {
       const s = await machineOf(this.env, m.serial).machineStatus(account.id) || {};
       return { serial: m.serial, name: m.name, seen: s.seen || 0, touched: s.touched || 0, odd: s.odd || '' };
     }));
-    const day = wallClock(list.length ? list[0].zone : cleanZone()).slice(0, 10);
-    if (job === 'status' || !list.length) return { machines, today: day };
+    const day = wallClock(list.length ? list[0].zone : cleanZone(account.google.zone)).slice(0, 10);
+    if (job === 'status' || !list.length && !qr) return { machines, today: day, qr };
     const sheet = await this.sheet(account), data = await attendance(sheet, day);
     if (this.tabs) this.tabs.info = sheet.info;
-    return { machines, today: day, ...data };
+    return { machines, today: day, qr, ...data };
   }
 
   /* ---------------- only in an object named after a machine ---------------- */
@@ -280,17 +392,30 @@ export class Gym extends DurableObject {
     }
   }
 
-  /** Once a day at the owner's hour: the phone alert and the WhatsApp test reminders. Nothing is emailed. */
-  async morning(account, appUrl) {
+  /** Reminders by email to members. Needs our switch (AUTO_EMAIL), a sending address, and the owner's own switch. Each member gets one for each time they are due. */
+  async mailReminders(sheet, due) {
+    for (const c of due.filter((x) => x.email).slice(0, 20)) {
+      try {
+        await sendEmail(this.env, c.email, reminderEmail(sheet.settings, c, (amount) => payAt(sheet.settings, amount)), `member-${sheet.id.slice(0, 12)}-${c.id}-${c.rolling ? c.start : c.expiry}`);
+        await sheet.markReminded(c.id);
+        log('member_email_sent');
+      } catch (err) { logError('member_email_failed', err); }
+    }
+  }
+
+  /** Once a day at the owner's hour: the phone alert, and whatever of the rest is switched on. */
+  async morning(account, appUrl, day) {
     const push = await this.ctx.storage.get('push');
-    const alerts = push && push.phones.length, numbers = testNumbers(this.env);
-    if (alerts || numbers.length) {
+    const alerts = push && push.phones.length, numbers = testNumbers(this.env), how = await this.collectHow(account), mail = this.env.AUTO_EMAIL === 'on' && canEmail(this.env);
+    if (alerts || numbers.length || how || mail) {
       const sheet = await this.sheet(account);
+      if (how) await checkAll(sheet, how);
       const data = sheet.data(), due = sheet.due(), worthAlert = sheet.alertToday();
-      await this.saveGoogle(account, { last_report_date: today() });
+      await this.saveGoogle(account, { last_report_date: day });
       if (numbers.length && data.settings.type === 'gym') await this.autoRemind(sheet, due, numbers);
+      if (mail && sheet.settings.autoEmail === 'Yes') await this.mailReminders(sheet, due);
       if (alerts && worthAlert) await this.alertPhones(appUrl);
-    } else await this.saveGoogle(account, { last_report_date: today() });
+    } else await this.saveGoogle(account, { last_report_date: day });
     return null;
   }
 }

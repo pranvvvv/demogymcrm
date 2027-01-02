@@ -23,7 +23,7 @@ export async function start(extra = {}) {
   mf = new Miniflare(convertV4MiniflareOptions({
     modules: true, script, compatibilityDate: '2026-12-01',
     durableObjects: { GYM: { className: 'Gym', useSQLite: true } },
-    serviceBindings: { ASSETS: () => new MfResponse('asset') },
+    serviceBindings: { ASSETS: (req) => { const p = new URL(req.url).pathname; return p === '/' || p === '/terms' ? new MfResponse(readFileSync(p === '/' ? 'public/index.html' : 'public/terms.html', 'utf8'), { headers: { 'content-type': 'text/html', etag: 'x' } }) : new MfResponse('asset'); } },
     ratelimits: { USER_LIMIT: { namespace_id: '1', simple: { limit: 60, period: 60 } }, IP_LIMIT: { namespace_id: '2', simple: { limit: 25, period: 60 } }, MACHINE_LIMIT: { namespace_id: '3', simple: { limit: 60, period: 60 } } },
     bindings: { ...extra, APP_SECRET: 'x'.repeat(40), GOOGLE_CLIENT_ID: 'cid', GOOGLE_CLIENT_SECRET: 'cs', SUPABASE_URL: 'https://test.supabase.co',
       SUPABASE_SECRET_KEY: 'sb_secret_test', RESEND_API_KEY: 're', EMAIL_FROM: 'Gym <a@b.c>', APP_URL: ORIGIN },
@@ -35,7 +35,7 @@ export async function start(extra = {}) {
 }
 after(() => mf?.dispose());
 
-export const get = (path, cookie = '', opts = {}) => mf.dispatchFetch(ORIGIN + path, { redirect: 'manual', headers: { cookie }, ...opts });
+export const get = (path, cookie = '', opts = {}) => mf.dispatchFetch(ORIGIN + path, { redirect: 'manual', headers: { cookie }, cf: { country: 'IN' }, ...opts });
 export const post = async (path, cookie, body, headers = {}) => {
   const r = await mf.dispatchFetch(ORIGIN + path, { method: 'POST', headers: { cookie, origin: ORIGIN, 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
   return { status: r.status, ...(await r.json()) };
@@ -53,9 +53,9 @@ export async function signIn(user) {
   return { cookie: jar(res), location: res.headers.get('location'), steps };
 }
 export const act = (cookie, action, ...args) => post('/api', cookie, { action, args });
-export async function gym(user) {
+export async function gym(user, more = {}) {
   const { cookie } = await signIn(user);
-  const out = await post('/api/setup', cookie, { gym: 'Iron Pulse', whatsapp: '9876543210' });
+  const out = await post('/api/setup', cookie, { gym: 'Iron Pulse', whatsapp: '9876543210', ...more });
   assert.equal(out.ok, true, out.error);
   return cookie;
 }

@@ -9,7 +9,16 @@ const plans = (monthly, quarterly, yearly) => [
   { id: 'yearly', name: 'Yearly', months: 12, price: yearly },
 ];
 export const PLANS = { gym: plans(670, 1999, 7999), trainer: plans(370, 999, 3999) };
-export const plansFor = (kind) => PLANS[kind] || PLANS.gym;
+/** Prices in the UK and the USA. Suggested ones: nobody there can pay until Dodo is connected, see dodo.js. */
+export const PLANS_ABROAD = {
+  GB: { gym: plans(19, 54, 190), trainer: plans(10, 28, 100) },
+  US: { gym: plans(25, 69, 250), trainer: plans(12, 33, 120) },
+};
+/** Everybody outside those two pays in rupees, as before. */
+export const marketOf = (country) => (Object.hasOwn(PLANS_ABROAD, country || '') ? country : 'IN');
+export const MONEY = { IN: { currency: 'INR', cur: '₹', lang: 'en-IN' }, GB: { currency: 'GBP', cur: '£', lang: 'en-GB' }, US: { currency: 'USD', cur: '$', lang: 'en-US' } };
+export const priceText = (price, market = 'IN') => MONEY[market].cur + price.toLocaleString(MONEY[market].lang);
+export const plansFor = (kind, country) => { const list = PLANS_ABROAD[marketOf(country)] || PLANS; return list[kind] || list.gym; };
 
 /** Can this owner use the app right now, and why? */
 export function accessOf(sub, now = Date.now()) {

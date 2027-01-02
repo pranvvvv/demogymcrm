@@ -3,6 +3,8 @@ export function attendanceApp(x){
 const {esc,$,all,api,one,popTop,openSheet,closeSheet,toast,render,view,refuse,initials,short,addDays,stPill,payPill,waBtn,paged,isT,WA_ICON,SK}=x;
 let A=null,failed='',day='',timer=0,sawTouch='',w={step:1,serial:'',name:'',https:false};
 const machines=()=>A?A.machines:[];
+/* Members can also check in with their own phone, from the poster at the door. */
+const live=()=>machines().length>0||!!(A&&A.qr),posterOn=()=>x.state().settings.qrIn==='Yes';
 const known=()=>new Map((A&&A.numbers||[]).map(n=>[n.number,n.member]));
 const clock=t=>{const [h,m]=t.split(':').map(Number);return (h%12||12)+':'+String(m).padStart(2,'0')+(h>=12?' PM':' AM')};
 const ON_MS=5*6e4;
@@ -12,9 +14,9 @@ const stateText=m=>({wait:'Not connected yet',on:'Connected',off:'No contact sin
 
 /* ---------- getting it ---------- */
 const ask=(job,more={})=>(x.demo?demo(job,more):api('/api/attendance',{do:job,...more})).then(d=>{A={...A,...d};failed='';return d},e=>{if(x.gates.includes(e.code))x.gate(e.code);throw e});
-const touches=()=>machines().map(m=>m.touched).join();
+const touches=()=>[...machines().map(m=>m.touched),A&&A.qr||0].join();
 function load(){
-  return ask('list').then(()=>{sawTouch=touches();if(!x.demo)SK.came(machines().length?Math.min(3,cameOn(A.today).length):'none');draw()}).catch(e=>{failed=e.message;if(!A||view()==='attendance')draw()});
+  return ask('list').then(()=>{sawTouch=touches();if(!x.demo)SK.came(live()?Math.min(3,cameOn(A.today).length):'none');draw()}).catch(e=>{failed=e.message;if(!A||view()==='attendance')draw()});
 }
 /* The app could not reach the server at all: stop showing loading shapes for something that is not on its way. */
 function gaveUp(m){if(!A){failed=m;draw()}}
@@ -28,15 +30,15 @@ function draw(){
 function watch(v){
   clearTimeout(timer);
   if(v!=='attendance'&&v!=='connect')return;
-  const live=v==='connect'&&w.step>2;
+  const setup=v==='connect'&&w.step>2;
   timer=setTimeout(()=>{
     if(view()!==v)return;
-    if(document.hidden||!machines().length){watch(v);return}
+    if(document.hidden||!live()&&!posterOn()){watch(v);return}
     ask('status').then(()=>{
       if(touches()===sawTouch)return;
       return ask('list').then(()=>{sawTouch=touches();if(v==='attendance')draw()});
-    }).catch(()=>{}).then(()=>{if(view()!==v)return;if(live)news();watch(v)});
-  },live?(x.demo?1000:4000):20000);
+    }).catch(()=>{}).then(()=>{if(view()!==v)return;if(setup)news();watch(v)});
+  },setup?(x.demo?1000:4000):20000);
 }
 /* After every drawing of a page. Coming to the attendance page reads the newest check-ins once. */
 let at='';
@@ -44,7 +46,7 @@ function shown(v){
   const came=at!==v;at=v;watch(v);
   if(v==='attendance'&&came&&A)load();
 }
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&A&&machines().length&&['home','attendance'].includes(view()))load()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&A&&(live()||posterOn())&&['home','attendance'].includes(view()))load()});
 
 /* ---------- who came ---------- */
 /* One line for each person: the first and the last time they touched the machine that day. */
@@ -79,7 +81,7 @@ const later=()=>{try{return localStorage.getItem(LATER)}catch(e){return ''}};
 const people=n=>n+' '+one()+(n===1?'':'s');
 function homeCard(){
   if(!A)return failed?'':SK.homeCard(isT());
-  if(!machines().length)return isT()||later()?'':'<section class="card at-top"><h2>Biometric attendance</h2><p class="sub">Connect your fingerprint or face machine, and see here who came today.</p><div class="actions"><a class="btn hot" href="#connect" data-at="start">Connect machine</a><button class="btn" data-at="later">Not now</button></div></section>';
+  if(!live())return isT()||x.helper()||x.noMachines()||later()?'':'<section class="card at-top"><h2>Biometric attendance</h2><p class="sub">Connect your fingerprint or face machine, and see here who came today.</p><div class="actions"><a class="btn hot" href="#connect" data-at="start">Connect machine</a><button class="btn" data-at="later">Not now</button></div></section>';
   const list=cameOn(A.today),ended=list.filter(p=>p.c&&p.c.st==='expired').length;
   return '<section class="card at-top"><h2>Came today <small><a href="#attendance">See all</a></small></h2><p class="sub">'+(list.length?people(list.length)+(ended?', '+ended+' with an ended plan':''):'Nobody yet.')+'</p><div class="list">'+list.slice(0,3).map(cameRow).join('')+'</div></section>';
 }
@@ -87,7 +89,9 @@ const V={};
 V.attendance=()=>{
   const head='<h1>Attendance</h1>';
   if(!A)return failed?head+'<p class="sub" style="margin:8px 0 16px">'+esc(failed)+'</p><button class="btn" data-at="reload">Try again</button>':'<div class="skel" role="status"><span class="vh">Loading…</span><div aria-hidden="true">'+SK.attendance()+'</div></div>';
-  if(!machines().length)return head+'<p class="sub" style="margin:8px 0 16px">See who came today, straight from your fingerprint or face machine.</p>'+
+  if(!live()&&x.noMachines())return head+'<p class="sub" style="margin:8px 0 16px">'+(posterOn()?'Nobody has checked in yet. They scan the poster at your door, and show up here.':'See who came today. '+(isT()?'Clients':'Members')+' scan a poster at your door with their own phone.')+'</p><a class="btn hot" href="#online">'+(posterOn()?'Show the poster':'Set up check-in')+'</a>';
+  if(!live()&&x.helper())return head+'<p class="empty">No machine is connected. The owner can do that.</p>';
+  if(!live())return head+'<p class="sub" style="margin:8px 0 16px">See who came today, straight from your fingerprint or face machine.</p>'+
     '<section class="card"><h2>Connect your machine</h2><ol class="how"><li>You type one address into the machine.</li><li>Your '+one()+'s touch it as they do now.</li><li>Their names show up here and in your Google Sheet.</li></ol>'+
     '<a class="btn hot block" href="#connect" data-at="start">Start</a></section>'+worksWith();
   const t=A.today,d=day&&day<=t?day:t,list=cameOn(d),ended=list.filter(p=>p.c&&p.c.st==='expired'),odd=strangers(),first=addDays(t,-45);
@@ -98,9 +102,9 @@ V.attendance=()=>{
   '<div class="grid">'+
   (ended.length?'<section class="card"><h2>Plan ended, still came <small>'+ended.length+'</small></h2><div class="list">'+ended.map(endedRow).join('')+'</div></section>':'')+
   (odd.length?'<section class="card"><h2>Who is this? <small>'+odd.length+'</small></h2><p class="sub">These numbers touched the machine. Tell GymOS once who they are.</p><div class="list">'+paged('strangers',odd,strangerRow)+'</div></section>':'')+
-  '<section class="card"><h2>'+esc(dayName)+' <small>'+(list.length||'')+'</small></h2><div class="list">'+(paged('came',list,cameRow)||'<p class="empty">'+(d===t?'Nobody has touched the machine yet today.':'Nobody came on this day.')+'</p>')+'</div></section>'+
-  '<section class="card"><h2>Machines</h2><div class="list">'+machines().map(m=>'<button class="row" data-at="machine" data-serial="'+esc(m.serial)+'"><span class="dotty '+stateOf(m)+'"></span><span class="who"><b>'+esc(m.name)+'</b><span>'+esc(stateText(m))+'</span></span><span class="pill p-paid">'+(m.touched?'Manage':'Finish setup')+'</span></button>').join('')+'</div>'+
-  '<div class="actions" style="margin-top:10px"><a class="btn sm" href="#connect" data-at="start">Add a machine</a></div></section></div>';
+  '<section class="card"><h2>'+esc(dayName)+' <small>'+(list.length||'')+'</small></h2><div class="list">'+(paged('came',list,cameRow)||'<p class="empty">'+(d===t?machines().length?'Nobody has touched the machine yet today.':'Nobody has checked in yet today.':'Nobody came on this day.')+'</p>')+'</div></section>'+
+  (!machines().length&&(x.noMachines()||x.helper())?'</div>':'<section class="card"><h2>Machines</h2><div class="list">'+machines().map(m=>'<button class="row" data-at="machine" data-serial="'+esc(m.serial)+'"'+(x.helper()?' disabled':'')+'><span class="dotty '+stateOf(m)+'"></span><span class="who"><b>'+esc(m.name)+'</b><span>'+esc(stateText(m))+'</span></span><span class="pill p-paid">'+(m.touched?'Manage':'Finish setup')+'</span></button>').join('')+'</div>'+
+  (x.helper()?'':'<div class="actions" style="margin-top:10px"><a class="btn sm" href="#connect" data-at="start">Add a machine</a></div>')+'</section></div>');
 };
 const worksWith=()=>'<section class="card" style="margin-top:16px"><h2>Will mine work?</h2><p class="sub" style="margin:0">Yes, if its menu has <b>Cloud Server Setting</b> or <b>ADMS</b>. Many ZKTeco and eSSL machines do. A machine without that menu only talks to a computer in your gym, so GymOS cannot hear it.</p></section>';
 
@@ -112,6 +116,7 @@ const host=()=>location.host||'gymcrm.pranavdevlpr18.workers.dev';
 const fields=()=>[['Server mode','ADMS'],['Enable domain name','ON'],['Server address',host()],['Server port',w.https?'443':'80'],...(w.https?[['HTTPS','ON']]:[]),['Enable proxy server','OFF']];
 const staffText=()=>'Please set this on our fingerprint machine:\n\n1. Press M/OK (Menu), then COMM, then Cloud Server Setting (or ADMS).\n2. Type these:\n'+fields().map(([a,b])=>'• '+a+': '+b).join('\n')+'\n3. Press OK to save. Turn the machine off and on again.\n\nSkip a line if the machine does not show it.';
 V.connect=()=>{
+  if(x.noMachines()||x.helper())return V.attendance();
   const s=w.step,bar='<div class="steps" role="img" aria-label="Step '+s+' of 4">'+STEPS.map((t,i)=>'<i class="'+(i<s?'on':'')+'"></i>').join('')+'</div>';
   const back=s===1?'<a class="btn" href="#attendance">Cancel</a>':'<button class="btn" data-at="step" data-step="'+(s-1)+'">Back</button>';
   const part={
@@ -199,9 +204,9 @@ function numberCard(id){
 }
 /* Two lines for a member's card. */
 function memberLines(c){
-  if(!machines().length||!A.visits)return '';
+  if(!live()||!A.visits)return '';
   const n=([...known()].find(([,m])=>m===c.id)||[''])[0],v=A.visits.filter(v=>v.member?v.member===c.id:n&&v.number===n).map(v=>v.date+' '+v.time).sort().pop();
-  return (v?'<dt>Last came</dt><dd>'+esc((v.slice(0,10)===A.today?'Today':short(v.slice(0,10)))+', '+clock(v.slice(11)))+'</dd>':'')+'<dt>Machine number</dt><dd><button class="lnk" data-at="num" data-id="'+esc(c.id)+'">'+esc(n||'Add')+'</button></dd>';
+  return (v?'<dt>Last came</dt><dd>'+esc((v.slice(0,10)===A.today?'Today':short(v.slice(0,10)))+', '+clock(v.slice(11)))+'</dd>':'')+(machines().length?'<dt>Machine number</dt><dd><button class="lnk" data-at="num" data-id="'+esc(c.id)+'">'+esc(n||'Add')+'</button></dd>':'');
 }
 function manage(serial){
   const m=machines().find(m=>m.serial===serial);if(!m)return;
@@ -238,6 +243,10 @@ document.addEventListener('click',e=>{
 let D=null;
 function demo(job,{serial,name,number,member}){
   const t=x.tdy(),now=Date.now();
+  if(x.noMachines()){ // the sample gym abroad has only the poster
+    const cs=x.state().clients.slice(0,7);
+    return Promise.resolve({today:t,machines:[],qr:1,numbers:[],visits:Array.from({length:7},(_,d)=>cs.filter((c,i)=>(i+d)%3).map((c,i)=>({date:addDays(t,-d),time:String(6+(i*5+d)%4).padStart(2,'0')+':'+String((i*23+d*7)%60).padStart(2,'0')+':10',number:c.id,member:c.id,name:c.name}))).flat()});
+  }
   if(!D){
     const cs=x.state().clients.slice(0,9),visits=[];
     for(let d=0;d<12;d++)cs.forEach((c,i)=>{if((i*3+d*5)%4||!d)visits.push({date:addDays(t,-d),time:String(6+(i*7+d)%5).padStart(2,'0')+':'+String((i*17+d*11)%60).padStart(2,'0')+':10',number:String(i+1),member:c.id,name:c.name})});

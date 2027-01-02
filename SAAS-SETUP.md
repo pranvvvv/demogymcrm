@@ -99,6 +99,26 @@ Nothing to set up and no secrets. Owners connect their own machine in the app: *
 - Each machine calls about once a minute, so 60 machines make about 90,000 calls a day. Cloudflare's free plan allows 100,000 a day for everything together.
 - An owner wrote that their machine belongs to another account: check who, then ask that owner to press **Disconnect**.
 
+## 11. UK and USA
+Run `supabase/migrations/0007_abroad.sql` **before** this version goes live. Nothing below is needed for India.
+- **Payments for GymOS plans (Dodo Payments)**: make 12 products there, one for each country, kind and period, at the prices in `src/plans.js`. Then add in Cloudflare:
+  | Name | Value |
+  |---|---|
+  | `DODO_API_KEY` | secret key from Dodo |
+  | `DODO_WEBHOOK_SECRET` | from Dodo's webhook page; the webhook address is `/api/dodo` |
+  | `DODO_PRODUCTS` | `{"GB-gym-monthly":"pdt_...","GB-gym-quarterly":"pdt_...", ...}` |
+  | `DODO_LIVE` | `on` with the live key. Leave it out with a test key: then only admins see the Pay buttons |
+  Until all three are there, owners in the UK and USA see prices and a contact link, and cannot pay. Razorpay stays for India.
+- **Collecting from members by itself**: `COLLECT` = `on` lets a gym connect its own Stripe or GoCardless. The money goes to the gym, never through GymOS. Try it with a test key first.
+- **Reminder emails to members**: `AUTO_EMAIL` = `on` shows the switch to owners, who turn it on for their own gym. It needs Resend with your own domain. It stays off until you decide.
+- **Machines** cannot be connected in the UK and USA, because of the rules on fingerprints and faces there. They have the QR poster instead.
+
+## 12. Pages for members, and staff
+Nothing to set up. Owners turn each page on under Settings, **Members online**.
+- `/join/<gym>` joining form, `/in/<gym>` check-in, `/m/<gym>/<member>/<key>` one member's own page. Anybody who has a member's link can see that page. **Change all links** makes the old ones stop working.
+- Staff sign in at `/auth/google?staff` with an address the owner added. GymOS does not ask them for access to any sheet.
+- New tabs in the owner's sheet are made when first used: `MemberInfo`, `JoinRequests`, `Waivers`, `Classes`, `ClassBookings`.
+
 ## For developers
 - `npm install`, `npm test` (uses fake Google, Supabase and Resend), `npm run dev` (put the settings in `.dev.vars`).
 - `public/app.js` the app's screens. Changes show at once and are then saved; the sheet's answer has the last word.

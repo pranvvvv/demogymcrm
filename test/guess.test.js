@@ -1,0 +1,56 @@
+/** What the app shows before the sheet answers must be what the sheet then says. */
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { gymDemo } from '../public/demo.js';
+import { dayName } from '../public/member-rules.js';
+import { today } from '../src/clock.js';
+import { addDays } from '../src/gym.js';
+import { act, gym, post, start } from './helpers.js';
+
+const t = today();
+test('every gym action is guessed right', async () => {
+  await start();
+  const cookie = await gym(), day = addDays(t, 2);
+  let d = (await act(cookie, 'getData')).data;
+  const step = async (fn, ...args) => {
+    const g = Object.assign(Object.create(gymDemo()), { db: structuredClone(d), save() {} }); g[fn](...args);
+    const out = await act(cookie, fn, ...args); assert.equal(out.ok, true, fn + ': ' + out.error);
+    assert.deepEqual({ ...g.db, today: t }, out.data, fn + ' ' + JSON.stringify(args));
+    d = out.data; return d;
+  };
+  const base = { plan: 'Monthly', start: t, amount: '30.5', payment: 'Paid', notes: '' }, id = (n) => 'M270101-10000' + n;
+  await step('saveClient', { ...base, name: 'Plain', phone: '9000000001', newId: id(1) });
+  await step('saveClient', { ...base, name: 'Rolls', phone: '9000000002', newId: id(2), rolling: true, email: 'r@example.com', start: addDays(t, -70), payment: 'Pending' });
+  const roll = () => d.clients.find((c) => c.id === id(2)), edit = (more) => ({ ...base, id: id(2), name: 'Rolls', phone: roll().phone, start: roll().start, payment: roll().payment, rolling: true, email: 'r@example.com', ...more });
+  assert.equal(roll().owed, 3);
+  await step('saveClient', edit({ name: 'Rolls On', email: '' }));
+  await step('markPaid', id(2));
+  await step('saveClient', edit({ notes: 'x' }));
+  await step('changeMember', id(2), 'freeze', { from: t, until: addDays(t, 6) });
+  await step('saveClient', edit({ amount: '40' }));
+  await step('changeMember', id(2), 'unfreeze');
+  await step('changeMember', id(2), 'leave', { on: addDays(t, 9) });
+  await step('changeMember', id(2), 'told');
+  await step('changeMember', id(2), 'stay');
+  await step('changeMember', id(2), 'noticed');
+  await step('saveClient', edit({ payment: 'Pending' }));
+  await step('saveClient', edit({ start: addDays(t, -1) }));
+  await step('renewClient', id(2), 'Quarterly', '', 'Paid');
+  await step('saveClient', edit({ plan: 'Quarterly', rolling: false }));
+  await step('changeMember', id(1), 'freeze', { from: addDays(t, 2), until: addDays(t, 6) });
+  await step('renewClient', id(1), 'Monthly', '', 'Pending');
+  await step('markReminded', id(1));
+  await step('saveClass', { name: 'Spin', day: dayName(day), time: '18:00', minutes: 45, places: 1, newId: 'C270101-100001' });
+  for (const n of [1, 2]) d = (await act(cookie, 'bookClass', 'C270101-100001', day, id(n))).data;
+  assert.deepEqual(d.bookings.map((b) => b.status), ['Booked', 'Waiting']);
+  await step('markBooking', d.bookings[0].id, 'Cancelled');
+  await step('saveClass', { ...d.classes[0], places: 5 });
+  await step('stopClass', 'C270101-100001');
+  await act(cookie, 'saveSettings', { joinForm: { from: '', to: 'Yes' }, waiver: { from: '', to: 'My risk.' } });
+  const { code } = (await post('/api/links', cookie, {})).data;
+  for (const n of [3, 4]) await post('/api/member', '', { code, do: 'join', name: 'New ' + n, phone: '900000000' + n, plan: 'Monthly', start: t, agree: true, signed: 'New' });
+  d = (await act(cookie, 'getData')).data;
+  await step('declineRequest', d.requests[1].id);
+  await step('saveClient', { ...base, name: 'New 3', phone: '9000000003', newId: id(3), join: d.requests[0].id });
+  await step('deleteClient', id(2));
+});

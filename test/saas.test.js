@@ -315,7 +315,7 @@ test('details changed in the app reach the sheet, the account and the morning re
   assert.deepEqual([name, owner, ownerPhone, remindDays, reportHour], ['Steel House', 'Asha R', '447700900123', 5, 0]);
   assert.deepEqual((await act(cookie, 'getData')).data, out.data);
   assert.equal(s.tabs.Settings.rows.find((r) => r[0] === 'Gym name')[1], 'Steel House');
-  assert.equal(s.tabs.Settings.rows.length, 9);
+  assert.equal(s.tabs.Settings.rows.length, 10);
   assert.equal(s.title, 'Steel House · GymOS');
   assert.deepEqual([profile.gym_name, profile.name, profile.whatsapp, f.google_connections.get('user-g1').report_hour], ['Steel House', 'Asha R', '447700900123', 0]);
   assert.equal((await (await get('/api/me', cookie)).json()).data.gym, 'Steel House');
@@ -442,6 +442,8 @@ test('phone numbers follow the country, and Indian ones work as before', () => {
   }
   assert.equal(showPhone('919876543210', '91'), '+91 98765 43210');
   assert.equal(showPhone('6581234567', '65'), '+65 812 34567');
+  assert.equal(showPhone('447700900123', '44'), '+44 7700 900123');
+  assert.equal(showPhone('12025550123', '1'), '+1 202 555 0123');
 });
 
 test('an owner outside India gets a sheet with their own code, currency and prices', async () => {

@@ -15,6 +15,16 @@ const ROWS = [
   ['SG', 'Singapore', '65', 'S$', 8, 8, 10], ['ZA', 'South Africa', '27', 'R', 9, 9, 2], ['ES', 'Spain', '34', '€', 9, 9, 20],
   ['LK', 'Sri Lanka', '94', 'Rs ', 9, 9, 1 / 4], ['GB', 'United Kingdom', '44', '£', 10, 10, 20], ['US', 'United States', '1', '$', 10, 10, 20],
 ];
+/** The time zone of each country. In a country with several, the owner's own phone says which one. */
+const ZONES = {
+  IN: 'Asia/Kolkata', AE: 'Asia/Dubai', AU: 'Australia/Sydney', BD: 'Asia/Dhaka', BR: 'America/Sao_Paulo', CA: 'America/Toronto', FR: 'Europe/Paris',
+  DE: 'Europe/Berlin', ID: 'Asia/Jakarta', IE: 'Europe/Dublin', IT: 'Europe/Rome', KE: 'Africa/Nairobi', KW: 'Asia/Kuwait', MY: 'Asia/Kuala_Lumpur',
+  MX: 'America/Mexico_City', NP: 'Asia/Kathmandu', NL: 'Europe/Amsterdam', NZ: 'Pacific/Auckland', NG: 'Africa/Lagos', OM: 'Asia/Muscat',
+  PK: 'Asia/Karachi', PH: 'Asia/Manila', QA: 'Asia/Qatar', SA: 'Asia/Riyadh', SG: 'Asia/Singapore', ZA: 'Africa/Johannesburg', ES: 'Europe/Madrid',
+  LK: 'Asia/Colombo', GB: 'Europe/London', US: 'America/New_York',
+};
+const SEVERAL = { US: /^(America|Pacific)\//, CA: /^America\//, BR: /^America\//, MX: /^America\//, AU: /^Australia\//, ID: /^Asia\//, ES: /^(Europe|Atlantic|Africa)\// };
+export const zoneFor = (id, phone) => (SEVERAL[id] && SEVERAL[id].test(phone || '') ? phone : ZONES[id] || ZONES.IN);
 export const COUNTRIES = ROWS.map(([id, name, cc, cur, min, max, cut]) => ({ id, name, cc, cur, min, max, cut }));
 export const country = (id) => COUNTRIES.find((c) => c.id === id) || COUNTRIES[0];
 /** The country a sheet was set up with. The US and Canada share a calling code, so the currency tells them apart. */
@@ -37,5 +47,8 @@ export function localPhone(p, cc) {
 /** "+91 98765 43210". */
 export function showPhone(p, cc) {
   const d = String(p || ''), n = cc && d.startsWith(cc) && fits(d.length - cc.length, cc) ? cc.length : d.length - 10;
+  // +44 7700 900123 and +1 202 555 0123, as they are written there.
+  if (cc === '44' && d.startsWith('44') && d.length === 12) return '+44 ' + d.slice(2, 6) + ' ' + d.slice(6);
+  if (cc === '1' && d.startsWith('1') && d.length === 11) return '+1 ' + d.slice(1, 4) + ' ' + d.slice(4, 7) + ' ' + d.slice(7);
   return n > 0 ? '+' + d.slice(0, n) + ' ' + d.slice(n, -5) + ' ' + d.slice(-5) : d;
 }
