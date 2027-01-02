@@ -23,7 +23,7 @@ export function lastDay(s, n) {
 /** A rolling member as of today. Periods that went by are worked out here and only saved once money comes in. `owed` counts the unpaid ones. */
 export function rolled(c, today) {
   if (!c.rolling || !c.expiry || !c.months || !c.start) return c;
-  const unpaid = c.payment === 'Paid' ? 0 : 1, anchor = c.anchor || c.start;
+  const unpaid = c.payment === 'Paid' ? 0 : Math.max(1, c.owed || 1), anchor = c.anchor || c.start;
   let { start, expiry } = c, n = 0, k = 1;
   while (expiry < today && !(c.leaving && c.leaving <= expiry) && n < 120) {
     start = plus(expiry, 1);

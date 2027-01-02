@@ -341,10 +341,11 @@ return{info,left,toRemind,rank,MSG,V,member,form,carryLine,slotText,wa,
 
 /* ---------- the same rules for the demo, and for showing a save before the sheet answers ---------- */
 export function trainerDemo(Demo,ymd){
-  const now=()=>ymd(new Date());
-  return Object.assign(Object.create(Demo),{db:null,key:'gymos-trainer-demo-v1',
+  return Object.assign(Object.create(Demo),{db:null,key:(Demo.key||'').replace('gymcrm-demo','gymos-trainer-demo'),
+    /* The gym's day once its sheet has been read; this phone's day before that. */
+    day(){return this.load().today||ymd(new Date())},
     seed(){
-      const t=now(),plans=[{name:'12 sessions',months:1,price:8400,sessions:12},{name:'16 sessions',months:1,price:10400,sessions:16},{name:'36 sessions',months:3,price:23400,sessions:36},{name:'Monthly',months:1,price:8000,sessions:0}];
+      const t=ymd(new Date()),plans=[{name:'12 sessions',months:1,price:8400,sessions:12},{name:'16 sessions',months:1,price:10400,sessions:16},{name:'36 sessions',months:3,price:23400,sessions:36},{name:'Monthly',months:1,price:8000,sessions:0}];
       const sessions=[],progress=[];let n=100000;
       // name, plan, sessions taken before today, training days counted from today, time, payment, note, done today, weights, waists
       const rows=[['Rohan Mehta',0,7,[0,2,4],'06:00','Paid','Weak left knee, no jumps',1,[84.5,83.2,82,81.1],[37,36.5,36,35.5]],['Priya Nair',1,13,[0,2,3,5],'07:00','Paid','',1,[68,67.1,66.4],[32,31.5,31]],
@@ -359,11 +360,11 @@ export function trainerDemo(Demo,ymd){
         const s=new Date(+start.slice(0,4),start.slice(5,7)-1+p.months,+start.slice(8)-1);
         return{id,name,phone:'9155501'+String(10000+i*37),plan:p.name,months:p.months,amount:p.price,start,expiry:ymd(s),payment:pay,paidOn:pay==='Paid'?start:'',notes:note,created:start,reminded:'',sessions:p.sessions,usedBefore:0,pack:1,days,time,daysFrom:start};
       });
-      return{settings:{gym:'Arjun Rao Fitness',owner:'Arjun Rao',ownerEmail:'',ownerPhone:'915550000000',cc:'91',cur:'₹',remindDays:3,reportHour:6,hasEmail:false,live:false,type:'trainer',lowSessions:2,cancelHours:12},plans,clients,sessions,progress};
+      return this.abroad({settings:{gym:'Arjun Rao Fitness',owner:'Arjun Rao',ownerEmail:'',ownerPhone:'915550000000',cc:'91',cur:'₹',remindDays:3,reportHour:6,hasEmail:false,live:false,type:'trainer',lowSessions:2,cancelHours:12},plans,clients,sessions,progress});
     },
     saveClient(f){
       const was=f.id&&{...this.find(f.id)};Demo.saveClient.call(this,f);
-      const c=f.id?this.find(f.id):this.load().clients.at(-1),days=cleanDays(f.days),t=now();
+      const c=f.id?this.find(f.id):this.load().clients.at(-1),days=cleanDays(f.days),t=this.day();
       const from=was&&was.days.join()===days.join()?was.daysFrom:c.start>t?c.start:t;
       Object.assign(c,{sessions:was&&was.plan===f.plan?was.sessions:this.plan(f.plan).sessions,usedBefore:was?was.usedBefore:Number(f.used)||0,pack:was?was.pack:1,days,time:days.length?f.time:'',daysFrom:from});
       this.save();return this.out();
@@ -376,7 +377,7 @@ export function trainerDemo(Demo,ymd){
     savePlans(list){Demo.savePlans.call(this,list);const d=this.load();d.plans.forEach((p,i)=>{p.sessions=Number(list[i].sessions)||0});this.save();return this.out()},
     saveSession(f){
       const d=this.load(),c=this.find(f.client);
-      if(counts(f)&&f.date>now())throw new Error('That session is still to come. Mark it once the day is here.');
+      if(counts(f)&&f.date>this.day())throw new Error('That session is still to come. Mark it once the day is here.');
       const old=d.sessions.find(s=>s.id===f.id)||(f.usual&&d.sessions.find(s=>s.client===c.id&&s.usual===f.usual));
       const next={date:f.date,time:f.time,status:f.status,pack:old&&counts(old)?old.pack:c.pack,note:f.note||''};
       if(old)Object.assign(old,next);else d.sessions.push({id:f.id,client:c.id,date:next.date,time:next.time,status:next.status,pack:next.pack,usual:f.usual||'',note:next.note});

@@ -21,56 +21,7 @@ function addMonths(s,n){const d=pd(s);const r=new Date(d.getFullYear(),d.getMont
 function addDays(s,n){const d=pd(s);d.setDate(d.getDate()+n);return ymd(d)}
 
 /* ---------- data layer: the Worker's /api, or a local demo at /app?demo ---------- */
-const KEY='gymcrm-demo-v1';
-const NUMBERS=['remindDays','reportHour','lowSessions','cancelHours'];
-const Demo={
-  db:null,key:KEY,
-  load(){
-    if(this.db)return this.db;
-    try{this.db=JSON.parse(localStorage.getItem(this.key)||'null')}catch(e){}
-    if(!this.db)this.db=this.seed();
-    return this.db;
-  },
-  save(){try{localStorage.setItem(this.key,JSON.stringify(this.db))}catch(e){}},
-  seed(){
-    const t=ymd(new Date());
-    const plans=[{name:'Monthly',months:1,price:1000},{name:'Quarterly',months:3,price:2700},{name:'Half-yearly',months:6,price:5000},{name:'Yearly',months:12,price:9000}];
-    const P=Object.fromEntries(plans.map(p=>[p.name,p]));
-    const rows=[['Aarav Sharma','Monthly',2,'Paid'],['Priya Nair','Quarterly',1,'Pending'],['Rohan Mehta','Monthly',3,'Paid'],['Sneha Kulkarni','Monthly',0,'Paid'],
-      ['Vikram Singh','Yearly',210,'Paid'],['Ananya Iyer','Half-yearly',95,'Paid'],['Karan Patel','Monthly',-2,'Paid'],['Meera Joshi','Quarterly',-5,'Pending'],
-      ['Arjun Reddy','Monthly',18,'Pending'],['Ishita Das','Quarterly',44,'Paid'],['Rahul Verma','Monthly',-21,'Paid'],['Neha Gupta','Monthly',26,'Paid'],
-      ['Siddharth Rao','Half-yearly',120,'Pending'],['Kavya Menon','Monthly',9,'Paid']];
-    const clients=rows.map((r,i)=>{const p=P[r[1]];const exp=addDays(t,r[2]);
-      const dS=pd(exp);const s=new Date(dS.getFullYear(),dS.getMonth()-p.months,dS.getDate()+1);
-      return{id:'M'+(1001+i),name:r[0],phone:'9155500'+String(10000+i*37),plan:p.name,months:p.months,amount:p.price,start:ymd(s),expiry:exp,
-        payment:r[3],paidOn:r[3]==='Paid'?ymd(s):'',notes:'',created:ymd(s),reminded:''}});
-    return{settings:{gym:'Iron Pulse Fitness',owner:'Arjun Rao',ownerEmail:'',ownerPhone:'915550000000',cc:'91',cur:'₹',remindDays:3,reportHour:7,hasEmail:false,live:false},plans,clients};
-  },
-  out(){const d=this.load();return JSON.parse(JSON.stringify({...d,today:ymd(new Date())}))},
-  find(id){const c=this.load().clients.find(c=>c.id===id);if(!c)throw new Error('Client not found');return c},
-  plan(n){const ps=this.load().plans;return ps.find(p=>p.name===n)||ps[0]},
-  getData(){return this.out()},
-  saveClient(f){
-    const d=this.load();const name=String(f.name||'').trim();let ph=String(f.phone||'').replace(/\D/g,'').replace(/^0+/,'');
-    if(!name)throw new Error('Please enter the client name.');
-    ph=fullPhone(f.phone,d.settings.cc);if(ph.length<10)throw new Error('Please enter a valid phone number.');
-    let p=this.plan(f.plan);const was=f.id&&this.find(f.id);if(was&&was.months&&was.plan===f.plan)p={...p,name:was.plan,months:was.months};
-    const start=f.start||ymd(new Date());const amount=f.amount===''||f.amount==null?p.price:Number(f.amount)||0;const paid=f.payment==='Paid';
-    if(f.id){const c=this.find(f.id);Object.assign(c,{name,phone:ph,plan:p.name,months:p.months,amount,start,expiry:addMonths(start,p.months),payment:paid?'Paid':'Pending',paidOn:paid?(c.paidOn||ymd(new Date())):'',notes:f.notes||''})}
-    else d.clients.push({id:f.newId||'M'+Date.now().toString().slice(-6),name,phone:ph,plan:p.name,months:p.months,amount,start,expiry:addMonths(start,p.months),payment:paid?'Paid':'Pending',paidOn:paid?ymd(new Date()):'',notes:f.notes||'',created:ymd(new Date()),reminded:''});
-    this.save();return this.out();
-  },
-  markPaid(id){const c=this.find(id);c.payment='Paid';c.paidOn=ymd(new Date());this.save();return this.out()},
-  renewClient(id,plan,start,pay){const c=this.find(id);const p=this.plan(plan||c.plan);const t=ymd(new Date());const nx=addDays(c.expiry,1);const s=start||(nx>t?nx:t);
-    Object.assign(c,{plan:p.name,months:p.months,amount:p.price,start:s,expiry:addMonths(s,p.months),payment:pay==='Paid'?'Paid':'Pending',paidOn:pay==='Paid'?t:'',notes:(c.notes?c.notes+' | ':'')+'Renewed '+t+' ('+p.name+')'});this.save();return this.out()},
-  deleteClient(id){const d=this.load();d.clients=d.clients.filter(c=>c.id!==id);this.save();return this.out()},
-  markReminded(id){this.find(id).reminded=ymd(new Date());this.save();return this.out()},
-  saveSettings(ch){const s=this.load().settings;for(const k in ch)s[k]=NUMBERS.includes(k)?Number(ch[k].to):String(ch[k].to).trim();this.save();return this.out()},
-  savePlans(list){const d=this.load();
-    d.clients.forEach(c=>{const i=d.plans.findIndex(p=>p.name===c.plan),p=i<0?null:list.find(x=>x.was===i);if(p)c.plan=p.name});
-    d.plans=list.map(({name,months,price})=>({name,months:Number(months),price:Number(price)}));this.save();return this.out()},
-};
-const TrainerDemo=trainerDemo(Demo,ymd);
+const Demo=gymDemo(new URLSearchParams(location.search).get('in')),TrainerDemo=trainerDemo(Demo,ymd);
 const DEMO=new URLSearchParams(location.search).has('trainer')?TrainerDemo:Demo;
 const MODE=new URLSearchParams(location.search).has('demo')||location.protocol==='file:'?'demo':'api';
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
